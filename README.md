@@ -30,7 +30,8 @@ The strategy targets pension funds and endowments: long-horizon investors for wh
 drawdowns are costly and who need a transparent, mechanical rule.
 
 The app lets the user change the key assumptions and immediately see the performance
-measures, the cumulative performance, the drawdowns and the cash share, compared with two
+measures, the cumulative performance, the drawdowns, the allocation over time and the
+current positioning, compared with two
 benchmarks:
 
 1. **Equal weight 5 assets** – the same five ETFs at 20 % each, rebalanced monthly, without
@@ -48,7 +49,7 @@ notebook.
 | Transaction costs | 0–50 bp per unit of one-way turnover | 10 bp |
 | Start of evaluation | Jan 2007 – Dec 2021 (end fixed at Oct 2026) | Jan 2007 |
 | Benchmark for alpha, beta and information ratio | Equal weight 5 assets / SPY | Equal weight 5 assets |
-| Log scale for the cumulative chart | on / off | on |
+| Logarithmic scale for the cumulative chart (display only) | on / off | on |
 
 ## Data sources
 
@@ -90,13 +91,17 @@ pytest -q
 
 | File | Content |
 |---|---|
-| `app.py` | Streamlit user interface. Contains no financial calculations. |
+| `app.py` | The page: inputs, layout and wording. Contains no financial calculations. |
+| `ui/tokens.py` | Design tokens: colours, fonts, series names. |
+| `ui/theme.py` | Fonts and CSS for Streamlit's built-in widgets. |
+| `ui/charts.py` | The four Altair charts. |
+| `ui/components.py` | Custom HTML parts: masthead, performance table, positioning cards. |
 | `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Single source of truth, shared with the notebook. |
 | `tests/test_strategy.py` | Tests of the calculations (no look-ahead, risk-free alignment, costs, alpha/beta, drawdown, …). |
 | `tests/test_app.py` | End-to-end tests of the app with `streamlit.testing`. |
 | `requirements.txt` | Dependencies of the app. |
 | `requirements-dev.txt` | Dependencies of the app plus `pytest`. |
-| `.streamlit/config.toml` | Theme of the app. |
+| `.streamlit/config.toml` | Streamlit theme settings (colours, fonts). |
 
 ## Methodology
 
