@@ -68,8 +68,9 @@ files are stored in this repository.
   [`yfinance`](https://github.com/ranaroussi/yfinance), February 2006 to December 2025.
 - **Cash and risk-free rate:** 3-Month Treasury Bill Secondary Market Rate (`TB3MS`) from
   [FRED](https://fred.stlouisfed.org/series/TB3MS), Federal Reserve Bank of St. Louis,
-  through the FRED API (`fredapi`), exactly as in the notebook. The API needs a free key,
-  which is not stored in this repository (see *Run locally*).
+  through the FRED API (`fredapi`), exactly as in the notebook. The deployed app uses the
+  group's own FRED key, the same one as the notebook. The key is kept as a secret of the
+  deployment and is not stored in this public repository.
 
 ## Run locally
 
@@ -85,8 +86,10 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Create the file `.streamlit/secrets.toml` (it is git-ignored) with a free
-[FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html):
+The deployed app needs no setup: it already has the group's FRED key. Because that key is
+not published here, a local copy needs a key in the file `.streamlit/secrets.toml` (it is
+git-ignored). Group members use the group's key from the notebook; anyone else can get a
+[FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html) free of charge:
 
 ```toml
 FRED_API_KEY = "your-key"
@@ -98,7 +101,7 @@ Then start the app:
 streamlit run app.py
 ```
 
-On Streamlit Community Cloud, the same line goes into the app's *Settings → Secrets*.
+On Streamlit Community Cloud, the same line is stored in the app's *Settings → Secrets*.
 
 The app opens at <http://localhost:8501>.
 
@@ -158,7 +161,7 @@ pytest -q
   *t* must not change the weight held in month *t*; an all-cash portfolio must earn
   exactly the risk-free rate; a constructed series must return the known alpha and beta).
   On the notebook's data the app reproduces Table 1 and the window comparison of the
-  notebook exactly. `<TO BE COMPLETED BY THE GROUP: code review>`.
+  notebook exactly.
 
 ## Reference
 
