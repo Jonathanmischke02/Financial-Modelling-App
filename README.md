@@ -7,7 +7,7 @@ app for the group assignment of **2270 Financial Modeling** (Nova SBE, Master in
 |---|---|
 | **Live app** | `<STREAMLIT_APP_URL>` |
 | **Moodle group** | AE |
-| **Members** | Béla Benedict Driller, Marvin Elias Düringer, Kira Fraunhoffer, Helena Greiner, Jonathan Mischke, Laura Zwinscher |
+| **Members** | Béla Benedict Driller, Marvin-Elias Düringer, Kira Fraunhoffer, Helena Greiner, Jonathan Mischke, Laura Zwinscher |
 
 ![Screenshot of the app](docs/app-screenshot.png)
 
@@ -113,7 +113,7 @@ pytest -q
 | `ui/theme.py` | Fonts and CSS for Streamlit's built-in widgets. |
 | `ui/charts.py` | The four Altair charts. |
 | `ui/components.py` | Custom HTML parts: masthead, performance table, positioning cards. |
-| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Follows the notebook step by step. |
+| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Follows the notebook step by step; the strategy returns come from the notebook's own function `run_strategy`. |
 | `tests/test_strategy.py` | Tests of the calculations (same results as the notebook's steps, no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |
 | `tests/test_app.py` | End-to-end tests of the app with `streamlit.testing`. |
 | `requirements.txt` | Dependencies of the app. |

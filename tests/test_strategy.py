@@ -305,3 +305,17 @@ def test_load_prices_rejects_empty_and_incomplete_downloads(monkeypatch):
     _fake_yf(monkeypatch, _monthly_frame(drop="IEF"))
     with pytest.raises(RuntimeError, match="IEF"):
         s.load_prices()
+
+
+# The notebook's function ------------------------------------------------------
+def test_run_strategy_is_the_notebooks_function_and_drives_the_app(prices, tb3ms):
+    rf_m = s.monthly_rf(tb3ms, prices.index)
+    net, gross, w = s.run_strategy(prices, rf_m, eval_start=s.EVAL_START)
+    bt = s.run_backtest(prices, tb3ms)
+    idx = bt["returns"].index
+    assert bt["returns"][NET].equals(net.loc[idx])
+    assert bt["returns"][GROSS].equals(gross.loc[idx])
+    assert bt["weights"].equals(w.loc[idx])
+    # the notebook's safety check: a 12-month average has no weight in January 2007
+    with pytest.raises(AssertionError, match="no signal yet in Jan 2007"):
+        s.run_strategy(prices, rf_m, window=12, eval_start=s.EVAL_START)

@@ -167,8 +167,28 @@ def first_valid_month(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW,
 
 
 # --------------------------------------------------------------------------
-# Backtest (notebook sections 6 and 8-10, the notebook's run_strategy)
+# Backtest (notebook sections 6-10)
 # --------------------------------------------------------------------------
+def run_strategy(prices, rf, window=SMA_WINDOW, lag=LAG, tc=COST_BPS / 10_000, w_base=None,
+                 eval_start=None):
+    """The notebook's run_strategy (section 15), copied unchanged: sections 6-10 in one
+    function. Returns monthly net returns, gross returns and weights.
+    If eval_start is given, stops with an error when a weight is missing from eval_start to EVAL_END."""
+    w_base = 1 / prices.shape[1] if w_base is None else w_base   # 20% for five ETFs
+    rets = prices / prices.shift(1) - 1                            # Section 6
+    sma = prices.rolling(window=window).mean()                     # Section 7
+    signal = (prices > sma).astype(int).where(sma.notna())
+    w = w_base * signal.shift(lag)                                 # Section 8
+    if eval_start is not None:                                     # no silent cash: every weight must exist
+        missing = w.loc[eval_start:EVAL_END].isna().any(axis=1)
+        assert not missing.any(), (f'window={window}, lag={lag}: no signal yet in '
+                                   f'{missing[missing].index[0]:%b %Y} - start the evaluation later')
+    w_cash = 1 - w.sum(axis=1)
+    gross = (w * rets).sum(axis=1) + w_cash * rf                   # Section 9
+    net = gross - w.diff().abs().sum(axis=1) * tc                  # Section 10
+    return net, gross, w
+
+
 def run_backtest(px_m: pd.DataFrame, tb3ms: pd.Series, sma_window: int = SMA_WINDOW,
                  cost_bps: float = COST_BPS, start: str = EVAL_START,
                  end: str = EVAL_END, lag: int = LAG) -> dict:
@@ -185,12 +205,11 @@ def run_backtest(px_m: pd.DataFrame, tb3ms: pd.Series, sma_window: int = SMA_WIN
     rf_m = monthly_rf(tb3ms, px_m.index)                     # cash return per month
     rets = px_m / px_m.shift(1) - 1                          # simple monthly returns
 
-    w = strategy_weights(px_m, sma_window, lag)              # held during month t
+    # the strategy itself: the notebook's function, with the app's inputs
+    net, gross, w = run_strategy(px_m, rf_m, window=sma_window, lag=lag,
+                                 tc=cost_bps / 10_000)
     w_cash = 1 - w.sum(axis=1)                               # the rest is in T-bills
-
-    gross = (w * rets).sum(axis=1) + w_cash * rf_m           # strategy before costs
     turnover = w.diff().abs().sum(axis=1)                    # share traded at the start of month t
-    net = gross - turnover * cost_bps / 10_000
     ret_ew = rets.mean(axis=1)                               # 20 % in each ETF, no filter
     ret_spy = rets[MARKET]                                   # US equity market
 
