@@ -50,7 +50,7 @@ differ in the last decimal.
 | Moving-average window | 3–12 months | 10 months |
 | Transaction costs | 0–50 bp per unit of turnover | 10 bp |
 | Start of evaluation | Jan 2007 – Dec 2020 (end fixed at Dec 2025) | Jan 2007 |
-| Logarithmic scale for the cumulative chart (display only) | on / off | on |
+| Logarithmic axis for the cumulative chart (display only; returns are always simple returns) | on / off | off |
 
 ## Data sources
 

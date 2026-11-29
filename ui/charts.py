@@ -47,9 +47,12 @@ _GUTTER = f"({_WIDE} ? {_GUTTER_WIDE} : {_GUTTER_NARROW})"
 _CAPTION_ROOM = 22               # px above the cash plot for its caption
 
 # Market episodes shaded in the charts (label, first day, last day)
-_EPISODES = [("Global financial crisis", "2007-10-01", "2009-03-31"),
-             ("Covid", "2020-02-01", "2020-04-30"),
-             ("Rate shock", "2022-01-01", "2022-10-31")]
+# Stress periods of the notebook (section 16). A month is dated by its first day and its
+# point is the value at the END of that month, so each band starts at the point before
+# the first month of the episode: Nov 2007 - Feb 2009, Feb - Mar 2020, Jan - Dec 2022.
+_EPISODES = [("Financial crisis", "2007-10-01", "2009-02-01"),
+             ("COVID crash", "2020-01-01", "2020-03-01"),
+             ("Inflation shock", "2021-12-01", "2022-12-01")]
 
 _MINUS, _NNBSP = "−", " "
 # Axis ticks in the same style as every other percentage: true minus, narrow space, %

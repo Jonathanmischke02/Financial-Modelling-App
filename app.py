@@ -266,9 +266,11 @@ st.html(components.section(
     f"is {month(eff_start)}. As in the notebook, each month is dated by its first day. Trend strategy after {cost_bps} bp transaction costs; the "
     "equal-weight benchmark and SPY carry no costs.",
 ))
-log_scale = st.toggle("Logarithmic scale", value=True,
-                      help="On a log scale, equal vertical distances are equal percentage "
-                           "changes, so early and late years are comparable.")
+log_scale = st.toggle("Logarithmic axis", value=False,
+                      help="Changes only how the vertical axis is drawn: on a logarithmic "
+                           "axis, equal distances are equal percentage changes. The "
+                           "returns themselves are always simple returns, compounded as "
+                           "in the notebook; the notebook's figure uses the linear axis.")
 st.altair_chart(charts.cumulative_chart(wealth, log=log_scale), width="stretch")
 
 # --------------------------------------------------------------------------
@@ -301,12 +303,17 @@ st.altair_chart(charts.drawdown_chart(dd), width="stretch")
 # --------------------------------------------------------------------------
 # 7. Allocation: what was held when, cash share, current positioning
 # --------------------------------------------------------------------------
+# as in the notebook (section 10): a change of the signal in a month of the evaluation
+signal_changes = strategy.trend_signal(px_m, sma_window).diff().abs() > 0
+switches_per_year = (signal_changes.loc[returns.index].sum().sum()
+                     / (len(returns) / strategy.PERIODS_PER_YEAR))
 st.html(components.section(
     "04", "Allocation over time",
     "Top: months in which each asset was held. Bottom: share of the portfolio in cash. "
     f"Average cash share: {fmt_pct(detail['cash'].mean(), 0)}. Average annual "
     f"turnover: {fmt_pct(detail['turnover'].mean() * strategy.PERIODS_PER_YEAR, 0)} of "
-    "the portfolio.",
+    f"the portfolio, from {switches_per_year:.1f} signal switches per year (all five ETFs "
+    "together).",
 ))
 st.altair_chart(charts.allocation_chart(bt["weights"], strategy.ASSET_NAMES), width="stretch")
 st.altair_chart(charts.cash_chart(detail["cash"]), width="stretch")
@@ -354,7 +361,8 @@ caused by the signal are charged. The small trades that bring drifting weights b
 20 %, the initial purchase and T-bill trades are not charged, and the benchmarks carry no
 costs.
 
-**Performance measures.** Monthly simple returns. Average return and volatility are
+**Performance measures.** Monthly simple returns, not log returns: the return of a
+portfolio is exactly the weighted sum of the simple returns of its assets. Average return and volatility are
 annualised with × 12 and × √12; CAGR is the geometric return per year. Sharpe ratio =
 annualised mean excess return over the 3-month T-bill ÷ annualised volatility of excess
 returns. Beta = covariance of the portfolio's and SPY's excess returns ÷ variance of SPY's
@@ -369,6 +377,13 @@ from the FRED API, Federal Reserve Bank of St. Louis, converted to a monthly ret
 ÷ 100 ÷ 12; each month earns the rate of the previous month, which is known when the
 month starts. Prices are downloaded from February 2006 to December 2025; the evaluation
 runs from {month(eff_start)} to {month(returns.index[-1])} with monthly returns.
+
+**Limitations.** This is a hypothetical backtest. It assumes that each trade is made at
+the same month-end closing price that produced the signal; in practice the trade follows
+after the close, and the notebook shows that the result is sensitive to this timing. The
+five ETFs were chosen with hindsight. The differences in Sharpe ratio and the alpha are
+not statistically significant at the 5 % level (notebook, section 15), so they are
+"higher in this backtest", not a proven outperformance.
 
 **Reference.** Faber, M. T. (2007). A Quantitative Approach to Tactical Asset Allocation.
 *The Journal of Wealth Management*, 9(4), 69–79.
