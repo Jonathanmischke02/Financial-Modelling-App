@@ -113,7 +113,7 @@ def css() -> str:
 .fx h3.fx-compare-title {{ font-size: 0.875rem; font-weight: 600; }}
 .fx .fx-compare-hint {{ font-size: 0.75rem; color: {t.INK_FAINT}; }}
 .fx .fx-bar-row {{
-  display: grid; grid-template-columns: 7.2rem minmax(0, 1fr) 4.2rem; gap: 0.6rem;
+  display: grid; grid-template-columns: 8.4rem minmax(0, 1fr) 4.2rem; gap: 0.6rem;
   align-items: center; margin-top: 0.4rem; font-size: 0.8125rem;
 }}
 .fx .fx-bar-name {{ color: {t.INK_SOFT}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
@@ -135,6 +135,10 @@ def css() -> str:
 .fx .fx-table thead .fx-col-main {{ border-radius: 10px 10px 0 0; }}
 .fx .fx-table tbody tr:last-child th, .fx .fx-table tbody tr:last-child td {{ border-bottom: 0; }}
 .fx .fx-th-dot {{ margin-right: 0.4rem; }}
+.fx sup.fx-mark {{ font-size: 0.7em; font-weight: 600; color: {t.ACCENT}; margin-left: 0.15rem; vertical-align: super; line-height: 0; }}
+.fx ol.fx-footnotes {{ list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; gap: 0.2rem; }}
+.fx ol.fx-footnotes li {{ list-style: none; font-size: 0.8125rem; color: {t.INK_SOFT}; margin: 0; padding: 0; }}
+.fx ol.fx-footnotes sup.fx-mark {{ margin: 0 0.25rem 0 0; }}
 
 /* ---------- positions ------------------------------------------------------- */
 .fx ul.fx-positions {{
@@ -261,25 +265,39 @@ def compare(groups: list[dict]) -> str:
     return f'<div class="fx"><div class="fx-compare">{out}</div></div>'
 
 
-def measures_table(table: pd.DataFrame, highlight: str) -> str:
+def measures_table(table: pd.DataFrame, highlight: str, marks: dict[str, int] | None = None,
+                   footnotes: list[str] | None = None) -> str:
     """All performance measures, laid out like Table 1 of the notebook: measures in rows,
-    portfolios in columns. `table` holds preformatted strings."""
+    portfolios in columns. `table` holds preformatted strings.
+
+    `marks`: row or column name -> number of its footnote. `footnotes`: the notes, in order.
+    """
+    marks = marks or {}
+
+    def mark(name) -> str:
+        return f'<sup class="fx-mark">{marks[str(name)]}</sup>' if str(name) in marks else ""
+
     head_cells = ""
     for col in table.columns:
         colour = t.SERIES_COLORS.get(str(col), t.INK_FAINT)
         cls = ' class="fx-col-main"' if col == highlight else ""
         head_cells += (f'<th scope="col"{cls}><span class="fx-dot fx-th-dot" '
-                       f'style="background:{colour}"></span>{escape(str(col))}</th>')
+                       f'style="background:{colour}"></span>{escape(str(col))}{mark(col)}</th>')
     body = ""
     for name, row in table.iterrows():
         cells = "".join(
             f'<td{" class=" + chr(34) + "fx-col-main" + chr(34) if col == highlight else ""}>'
             f'{escape(str(value))}</td>' for col, value in row.items())
-        body += f'<tr><th scope="row" class="fx-row-name">{escape(str(name))}</th>{cells}</tr>'
+        body += f'<tr><th scope="row" class="fx-row-name">{escape(str(name))}{mark(name)}</th>{cells}</tr>'
+    notes = ""
+    if footnotes:
+        notes = '<ol class="fx-footnotes">' + "".join(
+            f'<li><sup class="fx-mark">{i}</sup> {escape(text)}</li>'
+            for i, text in enumerate(footnotes, start=1)) + "</ol>"
     return (
         '<div class="fx"><div class="fx-table-scroll" role="region" aria-label="Performance measures" '
         'tabindex="0"><table class="fx-table"><thead><tr><th scope="col" class="fx-row-name">Measure</th>'
-        f'{head_cells}</tr></thead><tbody>{body}</tbody></table></div></div>'
+        f'{head_cells}</tr></thead><tbody>{body}</tbody></table></div>{notes}</div>'
     )
 
 

@@ -244,16 +244,16 @@ if eff_start > start:
 final = growth.iloc[-1]
 total_return = final[STRATEGY] - 1
 peers = [
-    {"name": "Trend strategy", "note": f"after {cost_bps} bp costs", "value": f"{final[STRATEGY]:.2f}",
+    {"name": STRATEGY, "note": f"after {cost_bps} bp costs", "value": f"{final[STRATEGY]:.2f}",
      "color": SERIES_COLORS[STRATEGY], "main": True},
-    {"name": "Trend strategy", "note": "before costs", "value": f"{final[GROSS]:.2f}",
+    {"name": GROSS, "note": "before costs", "value": f"{final[GROSS]:.2f}",
      "color": SERIES_COLORS[GROSS]},
-    {"name": "Equal weight", "note": "same assets, no filter", "value": f"{final[EQUAL_WEIGHT]:.2f}",
+    {"name": EQUAL_WEIGHT, "note": "same assets, no filter", "value": f"{final[EQUAL_WEIGHT]:.2f}",
      "color": SERIES_COLORS[EQUAL_WEIGHT]},
-    {"name": "SPY", "note": "US equities", "value": f"{final[SPY]:.2f}", "color": SERIES_COLORS[SPY]},
+    {"name": SPY, "note": "US equities", "value": f"{final[SPY]:.2f}", "color": SERIES_COLORS[SPY]},
 ]
 if base is not None:
-    peers.insert(1, {"name": "Prospectus settings", "note": "10 months, 10 bp",
+    peers.insert(1, {"name": BASELINE, "note": "10 months, 10 bp",
                      "value": f"{final[BASELINE]:.2f}", "color": BASELINE_COLOR, "dashed": True})
 
 with st.container(key="card_hero"):
@@ -264,7 +264,7 @@ with st.container(key="card_hero"):
             value=f"{final[STRATEGY]:.2f}",
             pills=[(f"{fmt_pct(total_return, 0, signed=True)} in total", "pos" if total_return >= 0 else "neg"),
                    (f"{fmt_pct(strat[CAGR])} per year", "flat")],
-            sub=f"Trend strategy at the end of {month(growth.index[-1])}, after {cost_bps} bp "
+            sub=f"Strategy (net) at the end of {month(growth.index[-1])}, after {cost_bps} bp "
                 "transaction costs.",
             peers=peers,
         ))
@@ -298,14 +298,14 @@ for column, (label, measure, percent, higher_is_better) in zip(st.columns(4), KE
         column.metric(label, value, note, delta_color="off", delta_arrow="off")
     else:
         column.metric(label, value, delta, delta_color="normal" if higher_is_better else "inverse")
-st.caption("Trend strategy after costs. Green means better than the prospectus settings, red "
+st.caption("Strategy (net), after costs. Green means better than the prospectus settings, red "
            "means worse: a lower volatility or drawdown counts as better.")
 
 # --------------------------------------------------------------------------
 # 4. Against the benchmarks | drawdowns (notebook Figure 2)
 # --------------------------------------------------------------------------
 def bars(measure: str, percent: bool) -> list[dict]:
-    names = [(STRATEGY, "Trend strategy"), (EQUAL_WEIGHT, "Equal weight"), (SPY, "SPY")]
+    names = [(STRATEGY, STRATEGY), (EQUAL_WEIGHT, EQUAL_WEIGHT), (SPY, SPY)]
     largest = max(abs(table.loc[measure, key]) for key, _ in names) or 1.0
     return [{"name": label, "color": SERIES_COLORS[key], "main": key == STRATEGY,
              "text": fmt_pct(table.loc[measure, key]) if percent else fmt_ratio(table.loc[measure, key]),
@@ -326,9 +326,9 @@ with col_dd:
     with st.container(key="card_drawdown"):
         st.html(components.head(
             "Drawdowns",
-            "Loss of each portfolio since its previous high. For an investor who pays out a "
-            "fixed share of assets every year, this is the risk that forces cuts.",
-            chips=[("Worst loss", fmt_pct(strat[MDD])), ("Equal weight", fmt_pct(bench[MDD]))],
+            "Loss of each portfolio since its previous high. The chips show the maximum "
+            "drawdown.",
+            chips=[(STRATEGY, fmt_pct(strat[MDD])), (EQUAL_WEIGHT, fmt_pct(bench[MDD]))],
         ))
         dd_columns = [EQUAL_WEIGHT, SPY, STRATEGY] + ([BASELINE] if base is not None else [])
         st.altair_chart(charts.drawdown_chart(-dd[dd_columns]), width="stretch", theme=None)
@@ -371,8 +371,9 @@ gap_now = (px_m / sma - 1).loc[last]              # distance of the price from i
 n_in = int(signal_now.sum())
 with st.container(key="card_positions"):
     st.html(components.head(
-        f"Positions after the {month(last)} signal",
-        f"{n_in} of 5 assets are above their {sma_window}-month average.",
+        "What the strategy holds now",
+        f"At the end of {month(last)}, {n_in} of 5 assets trade above their {sma_window}-month "
+        "average. Each of them is held at 20 %; the rest is in cash.",
         chips=[("Invested", f"{n_in * strategy.W_BASE * 100:.0f}{NNBSP}%"),
                ("In cash", f"{(1 - n_in * strategy.W_BASE) * 100:.0f}{NNBSP}%")],
     ))
@@ -389,11 +390,14 @@ with st.container(key="card_positions"):
 with st.container(key="card_table"):
     st.html(components.head(
         "All performance measures",
-        f"Table 1 of the notebook for this scenario. Monthly returns, {period_txt}. Beta and "
-        "alpha are measured against SPY, tracking error and information ratio against the "
-        f"equal-weight benchmark. Only “Strategy (net)” is after {cost_bps} bp transaction costs.",
+        f"Table 1 of the notebook for this scenario, {period_txt}.",
     ))
-    st.html(components.measures_table(format_table(table), highlight=STRATEGY))
+    st.html(components.measures_table(
+        format_table(table), highlight=STRATEGY,
+        marks={STRATEGY: 1, "Tracking error p.a. vs EW": 2, "Information ratio vs EW": 2},
+        footnotes=[f"After {cost_bps} bp transaction costs. The other portfolios carry no costs.",
+                   "EW = the equal-weight benchmark (Equal-weight 20%)."],
+    ))
 
 # --------------------------------------------------------------------------
 # 8. Method and data, download
@@ -462,7 +466,5 @@ st.download_button(
 )
 
 st.html(components.footer(
-    "Hypothetical backtest prepared for a university project (2270 Financial Modeling, "
-    "Nova SBE). Past performance does not predict future returns. This is not investment "
-    "advice."
+    "Past performance does not predict future returns. This is not investment advice."
 ))

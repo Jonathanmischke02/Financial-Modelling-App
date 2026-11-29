@@ -25,7 +25,14 @@ _LINE_STYLE = {
     t.SPY: ([1, 0], 1.8),
     t.BASELINE: ([6, 4], 2.0),
 }
-_PCT_AXIS = "replace(format(datum.value, '.0%'), '%', ' %')"
+# Axis numbers in percent without the sign: the unit is in the axis title, as in the notebook
+_PCT_AXIS = "replace(format(datum.value * 100, '.0f'), '-', '\u2212')"
+
+# Axis titles of the notebook's figures (ax.set_ylabel(...)); the x axes have no title there
+Y_CUMULATIVE = "value of USD 1"
+Y_DRAWDOWN = "drawdown (%)"
+Y_ALLOCATION = "% of portfolio"
+Y_CALENDAR = "return (%)"
 
 
 def _style(chart, legend: bool = True):
@@ -34,7 +41,9 @@ def _style(chart, legend: bool = True):
         chart.configure(background="transparent", font="Inter",
                         padding={"left": 0, "right": 4, "top": 4, "bottom": 0})
         .configure_view(stroke=None)
-        .configure_axis(labelColor=t.SLATE, labelFontSize=11.5, labelFont="Inter", title=None,
+        .configure_axis(labelColor=t.SLATE, labelFontSize=11.5, labelFont="Inter",
+                        titleColor=t.INK, titleFont="Inter", titleFontSize=12, titleFontWeight=500,
+                        titlePadding=10,
                         domain=False, ticks=False, gridColor=t.RULE, gridOpacity=1, labelPadding=8)
         .configure_axisX(grid=False, labelFlush=True)
         .configure_legend(orient="top", direction="horizontal", title=None, labelColor=t.INK,
@@ -65,7 +74,8 @@ def _hover(wide: pd.DataFrame, fmt: str):
     tips = [alt.Tooltip("Date:T", title="Month", format="%b %Y")] + [
         alt.Tooltip(f"{k}:Q", title=name, format=fmt) for k, name in keys]
     rule = (alt.Chart(safe).mark_rule(color=t.INK_FAINT, strokeWidth=1)
-            .encode(x="Date:T", opacity=alt.condition(nearest, alt.value(1), alt.value(0)), tooltip=tips)
+            .encode(x=alt.X("Date:T", title=None),
+                    opacity=alt.condition(nearest, alt.value(1), alt.value(0)), tooltip=tips)
             .add_params(nearest))
     return nearest, rule
 
@@ -77,7 +87,7 @@ def _color(series: list[str], legend: bool = True):
 
 
 def _x_time():
-    return alt.X("Date:T", axis=alt.Axis(format="%Y", tickCount="year", labelOverlap=True))
+    return alt.X("Date:T", title=None, axis=alt.Axis(format="%Y", tickCount="year", labelOverlap=True))
 
 
 # ------------------------------------------------------------------------------
@@ -91,10 +101,11 @@ def cumulative_chart(growth: pd.DataFrame, log: bool) -> alt.TopLevelMixin:
     lo, hi = float(long["Value"].min()), float(long["Value"].max())
     scale = (alt.Scale(type="log", domain=[lo * 0.94, hi * 1.06], nice=False) if log
              else alt.Scale(domain=[min(lo * 0.9, 0.9), hi * 1.05], nice=False, zero=False))
-    y = alt.Y("Value:Q", scale=scale, axis=alt.Axis(format=".1f", tickCount=6))
+    y = alt.Y("Value:Q", title=Y_CUMULATIVE, scale=scale, axis=alt.Axis(format=".1f", tickCount=6))
 
     nearest, rule = _hover(growth, ".2f")
-    one = alt.Chart(pd.DataFrame({"y": [1.0]})).mark_rule(color=t.INK, strokeWidth=0.8).encode(y="y:Q")
+    one = (alt.Chart(pd.DataFrame({"y": [1.0]})).mark_rule(color=t.INK, strokeWidth=0.8)
+           .encode(y=alt.Y("y:Q", title=Y_CUMULATIVE)))
     legend = alt.Legend(symbolType="stroke", columns=3 if len(series) > 4 else 0)
     color = alt.Color("Series:N", sort=series, legend=legend,
                       scale=alt.Scale(domain=series, range=[t.SERIES_COLORS[s] for s in series]))
@@ -106,7 +117,7 @@ def cumulative_chart(growth: pd.DataFrame, log: bool) -> alt.TopLevelMixin:
                          domain=series, range=[_LINE_STYLE[s][1] for s in series])),
                      order=alt.Order("Date:T")))
     dots = (alt.Chart(long).mark_circle(size=70, stroke="#FFFFFF", strokeWidth=1.5)
-            .encode(x="Date:T", y=y, color=_color(series, legend=False),
+            .encode(x=alt.X("Date:T", title=None), y=y, color=_color(series, legend=False),
                     opacity=alt.condition(nearest, alt.value(1), alt.value(0))))
     return _style(alt.layer(one, lines, rule, dots).properties(height=H_CUMULATIVE))
 
@@ -120,7 +131,7 @@ def drawdown_chart(dd: pd.DataFrame) -> alt.TopLevelMixin:
     series = [s for s in [t.EQUAL_WEIGHT, t.SPY, t.STRATEGY, t.BASELINE] if s in dd.columns]
     dd = dd[series]
     long = _long(dd)
-    y = alt.Y("Value:Q", axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=5),
+    y = alt.Y("Value:Q", title=Y_DRAWDOWN, axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=5),
               scale=alt.Scale(domain=[float(long["Value"].min()) * 1.06, 0], nice=False))
     nearest, rule = _hover(dd, ".1%")
     base = alt.Chart(long).encode(x=_x_time(), y=y)
@@ -147,7 +158,7 @@ def allocation_chart(w: pd.DataFrame, w_cash: pd.Series, names: dict[str, str]) 
     """Share of the portfolio in each ETF and in cash, month by month (stacked to 100 %)."""
     alloc = pd.concat([w, w_cash.rename("Cash")], axis=1).astype(float)
     order = list(alloc.columns)
-    labels = {c: f"{c} · {names.get(c, 'T-bills')}" for c in order}
+    labels = {c: f"{c} ({names.get(c, 'T-bills')})" for c in order}       # as in the notebook's legend
     # one extra row, so that the step of the last month is as wide as the others
     closing = alloc.iloc[[-1]].copy()
     closing.index = closing.index + pd.offsets.MonthBegin(1)
@@ -162,11 +173,12 @@ def allocation_chart(w: pd.DataFrame, w_cash: pd.Series, names: dict[str, str]) 
     domain = [labels[c] for c in order]
 
     chart = (alt.Chart(long).mark_area(interpolate="step-after", strokeWidth=0, opacity=1)
-             .encode(x=alt.X("Date:T", axis=alt.Axis(format="%Y", tickCount="year", labelOverlap=True)),
-                     y=alt.Y("Top:Q", stack=None, scale=alt.Scale(domain=[0, 1], nice=False),
+             .encode(x=_x_time(),
+                     y=alt.Y("Top:Q", title=Y_ALLOCATION, stack=None, scale=alt.Scale(domain=[0, 1], nice=False),
                              axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=5)),
                      y2="Bottom:Q",
-                     color=alt.Color("Label:N", sort=domain, legend=alt.Legend(symbolType="square", symbolSize=140),
+                     color=alt.Color("Label:N", sort=domain,
+                                     legend=alt.Legend(symbolType="square", symbolSize=140, columns=3),
                                      scale=alt.Scale(domain=domain, range=[t.ASSET_COLORS[c] for c in order])),
                      tooltip=[alt.Tooltip("Date:T", title="Month", format="%b %Y"),
                               alt.Tooltip("Label:N", title="Position"),
@@ -182,11 +194,12 @@ def calendar_chart(calendar: pd.DataFrame) -> alt.TopLevelMixin:
     series = [s for s in [t.STRATEGY, t.EQUAL_WEIGHT, t.SPY] if s in calendar.columns]
     long = (calendar[series].rename_axis("Year").reset_index()
             .melt("Year", var_name="Series", value_name="Value"))
-    zero = alt.Chart(pd.DataFrame({"y": [0.0]})).mark_rule(color=t.INK, strokeWidth=0.8).encode(y="y:Q")
+    zero = (alt.Chart(pd.DataFrame({"y": [0.0]})).mark_rule(color=t.INK, strokeWidth=0.8)
+            .encode(y=alt.Y("y:Q", title=Y_CALENDAR)))
     bars = (alt.Chart(long).mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
-            .encode(x=alt.X("Year:O", axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+            .encode(x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
                     xOffset=alt.XOffset("Series:N", sort=series),
-                    y=alt.Y("Value:Q", axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=6)),
+                    y=alt.Y("Value:Q", title=Y_CALENDAR, axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=6)),
                     color=alt.Color("Series:N", sort=series, legend=alt.Legend(symbolType="square", symbolSize=140),
                                     scale=alt.Scale(domain=series, range=[t.SERIES_COLORS[s] for s in series])),
                     tooltip=[alt.Tooltip("Year:O"), alt.Tooltip("Series:N", title="Portfolio"),
