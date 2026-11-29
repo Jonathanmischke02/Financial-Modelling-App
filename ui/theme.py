@@ -20,6 +20,8 @@ FONT_URL = (
 )
 CONTENT_WIDTH = "1240px"
 SIDEBAR_WIDTH = "300px"
+# plot height (ui.charts) + legend and axis
+CHART_SPACE = {"cumulative": 370 + 70, "drawdown": 330 + 70, "calendar": 270 + 70, "allocation": 250 + 90}
 FIGURES = "font-variant-numeric: tabular-nums lining-nums; font-feature-settings: 'tnum' 1, 'lnum' 1;"
 
 
@@ -44,6 +46,13 @@ def _css() -> str:
   padding: 1.35rem 1.5rem 1.25rem; box-shadow: {t.SHADOW};
 }}
 [class*="st-key-card"] [data-testid="stVegaLiteChart"] {{ margin-top: 0.25rem; }}
+/* Each chart keeps its height while it is redrawn. Otherwise the page gets shorter for a
+   moment when an input changes, and a reader who has scrolled down is thrown back up. */
+.st-key-chart_cumulative {{ min-height: {CHART_SPACE["cumulative"]}px; }}
+.st-key-chart_drawdown {{ min-height: {CHART_SPACE["drawdown"]}px; }}
+.st-key-chart_calendar {{ min-height: {CHART_SPACE["calendar"]}px; }}
+.st-key-chart_allocation {{ min-height: {CHART_SPACE["allocation"]}px; }}
+[data-testid="stMain"] {{ overflow-anchor: auto; }}
 @media (max-width: 720px) {{
   [class*="st-key-card"] {{ padding: 1.1rem 1rem 1rem; border-radius: 16px; }}
 }}

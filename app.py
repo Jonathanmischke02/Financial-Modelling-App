@@ -21,8 +21,14 @@ import pandas as pd
 import streamlit as st
 
 import strategy
-from ui import charts, components, theme
-from ui.tokens import BASELINE, BASELINE_COLOR, EQUAL_WEIGHT, GROSS, SERIES_COLORS, SPY, STRATEGY
+from ui import charts, components, fresh, theme, tokens
+
+# After a new version is deployed, this file is re-run but older copies of the imported
+# modules can stay in memory. Bring them in step with the files before using them.
+fresh.refresh(tokens, theme, charts, components, strategy, trust_first=(strategy,))
+
+from ui.tokens import (BASELINE, BASELINE_COLOR, EQUAL_WEIGHT, GROSS, SERIES_COLORS,  # noqa: E402
+                       SPY, STRATEGY)
 
 st.set_page_config(page_title="Trend-Following TAA", layout="wide",
                    initial_sidebar_state="auto")
@@ -279,7 +285,8 @@ with st.container(key="card_hero"):
                                    "axis, equal distances are equal percentage changes. The "
                                    "returns themselves are always simple returns, compounded as "
                                    "in the notebook; the notebook's figure uses the linear axis.")
-        st.altair_chart(charts.cumulative_chart(growth, log=log_scale), width="stretch", theme=None)
+        st.altair_chart(charts.cumulative_chart(growth, log=log_scale), width="stretch", theme=None,
+                        key="chart_cumulative")
 
 # --------------------------------------------------------------------------
 # 3. Key figures of the strategy after costs
@@ -331,7 +338,8 @@ with col_dd:
             chips=[(STRATEGY, fmt_pct(strat[MDD])), (EQUAL_WEIGHT, fmt_pct(bench[MDD]))],
         ))
         dd_columns = [EQUAL_WEIGHT, SPY, STRATEGY] + ([BASELINE] if base is not None else [])
-        st.altair_chart(charts.drawdown_chart(-dd[dd_columns]), width="stretch", theme=None)
+        st.altair_chart(charts.drawdown_chart(-dd[dd_columns]), width="stretch", theme=None,
+                        key="chart_drawdown")
 
 # --------------------------------------------------------------------------
 # 5. Calendar-year returns (notebook Figure 4)
@@ -347,7 +355,7 @@ with st.container(key="card_calendar"):
                (f"Worst year {worst_year}", fmt_pct(calendar.loc[worst_year, STRATEGY], signed=True)),
                ("Positive years", f"{int((calendar[STRATEGY] > 0).sum())} of {len(calendar)}")],
     ))
-    st.altair_chart(charts.calendar_chart(calendar), width="stretch", theme=None)
+    st.altair_chart(charts.calendar_chart(calendar), width="stretch", theme=None, key="chart_calendar")
 
 # --------------------------------------------------------------------------
 # 6. Allocation over time (notebook Figure 3) and current positioning
@@ -363,7 +371,8 @@ with st.container(key="card_allocation"):
                ("Turnover per year", fmt_pct(turnover.mean() * 12, 0)),
                ("Signal switches per year", f"{switches.sum().sum() / n_years:.1f}")],
     ))
-    st.altair_chart(charts.allocation_chart(bt["w"], w_cash, strategy.ASSETS), width="stretch", theme=None)
+    st.altair_chart(charts.allocation_chart(bt["w"], w_cash, strategy.ASSETS), width="stretch", theme=None,
+                    key="chart_allocation")
 
 last = px_m.index[-1]
 signal_now = signal.loc[last]
