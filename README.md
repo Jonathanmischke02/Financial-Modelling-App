@@ -54,15 +54,15 @@ differ in the last decimal.
 
 ## Data sources
 
-Both are retrieved through public APIs when the app starts and cached for 24 hours. No data
-files are stored in this repository and no API key is needed.
+Both are retrieved through APIs when the app starts and cached for 24 hours. No data
+files are stored in this repository.
 
 - **Prices:** monthly adjusted close (dividends and splits) from Yahoo Finance via
   [`yfinance`](https://github.com/ranaroussi/yfinance), February 2006 to December 2025.
 - **Cash and risk-free rate:** 3-Month Treasury Bill Secondary Market Rate (`TB3MS`) from
-  [FRED](https://fred.stlouisfed.org/series/TB3MS), Federal Reserve Bank of St. Louis. The
-  notebook reads the series through the FRED API with the group's key; the app reads the
-  public CSV of the same series, so that no key is stored in this repository.
+  [FRED](https://fred.stlouisfed.org/series/TB3MS), Federal Reserve Bank of St. Louis,
+  through the FRED API (`fredapi`), exactly as in the notebook. The API needs a free key,
+  which is not stored in this repository (see *Run locally*).
 
 ## Run locally
 
@@ -76,8 +76,22 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
+```
+
+Create the file `.streamlit/secrets.toml` (it is git-ignored) with a free
+[FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html):
+
+```toml
+FRED_API_KEY = "your-key"
+```
+
+Then start the app:
+
+```bash
 streamlit run app.py
 ```
+
+On Streamlit Community Cloud, the same line goes into the app's *Settings → Secrets*.
 
 The app opens at <http://localhost:8501>.
 
@@ -111,7 +125,7 @@ pytest -q
 | Topic | Assumption |
 |---|---|
 | Sample | Prices from February 2006 (DBC starts trading on 3 Feb 2006) to December 2025. Evaluation from January 2007 to December 2025, 228 months: the 10-month average needs ten months of prices first. The dates are constants in `strategy.py`. |
-| Frequency | Monthly. Month-end adjusted close prices; monthly simple returns. |
+| Frequency | Monthly. Month-end adjusted close prices; monthly simple returns. As in the notebook, each month is labelled by its first day (`2008-10-01` = end of October 2008). |
 | Signal timing | The signal at the end of month *t* sets the weights for month *t+1* (`weights = 0.2 * signal.shift(1)`). Decisions use only information available at the time. |
 | Warm-up | While the moving average is undefined, there is no signal. The evaluation starts in the first month in which every asset has a weight (February 2007 for a 12-month average). |
 | Cash and risk-free rate | TB3MS is an annualised percentage; it is converted to a monthly return with ÷ 100 ÷ 12. Month *t* earns the rate of month *t−1*, which is known when the month starts. |

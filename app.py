@@ -44,7 +44,7 @@ RET, VOL, SHARPE, MDD = ("Average return p.a.", "Volatility p.a.", "Sharpe ratio
 
 EVAL_START = pd.Timestamp(strategy.EVAL_START)
 EVAL_END = pd.Timestamp(strategy.EVAL_END)
-START_OPTIONS = list(pd.date_range(EVAL_START, "2020-12-31", freq="ME"))
+START_OPTIONS = list(pd.date_range(EVAL_START, "2020-12-01", freq="MS"))
 DEFAULTS = {"sma": strategy.SMA_WINDOW, "cost": int(strategy.COST_BPS),
             "start": START_OPTIONS[0]}
 
@@ -52,12 +52,22 @@ DEFAULTS = {"sma": strategy.SMA_WINDOW, "cost": int(strategy.COST_BPS),
 # --------------------------------------------------------------------------
 # Data (cached for 24 h so that Yahoo / FRED are queried at most once a day)
 # --------------------------------------------------------------------------
+def fred_api_key() -> str | None:
+    """The group's FRED key from Streamlit's secrets (.streamlit/secrets.toml locally,
+    the Secrets settings on Streamlit Cloud). Never stored in the repository. If there
+    are no secrets, strategy.load_tb3ms falls back to the environment variable."""
+    try:
+        return st.secrets.get(strategy.FRED_KEY_NAME)
+    except Exception:                              # noqa: BLE001 - no secrets file at all
+        return None
+
+
 @st.cache_data(ttl=24 * 3600, show_spinner="Downloading prices (Yahoo Finance) and T-bill rates (FRED) …")
 def load_data() -> tuple[pd.DataFrame, pd.Series]:
     last_error: Exception | None = None
     for attempt in range(2):                       # one retry - Yahoo sometimes rate-limits
         try:
-            return strategy.load_prices(), strategy.load_rf()
+            return strategy.load_prices(), strategy.load_tb3ms(fred_api_key())
         except Exception as exc:                   # noqa: BLE001 - shown to the user below
             last_error = exc
             if attempt == 0:
@@ -143,15 +153,16 @@ with st.sidebar:
 # Data and backtest
 # --------------------------------------------------------------------------
 try:
-    px_m, rf = load_data()
-    bt = strategy.run_backtest(px_m, rf, sma_window=sma_window, cost_bps=float(cost_bps),
+    px_m, tb3ms = load_data()
+    bt = strategy.run_backtest(px_m, tb3ms, sma_window=sma_window, cost_bps=float(cost_bps),
                                start=start, end=EVAL_END)
     table = strategy.stats_table(bt)
 except Exception as exc:  # noqa: BLE001
     st.title("Trend-Following Tactical Asset Allocation")
     st.error(
         "The market data could not be loaded or processed. Yahoo Finance sometimes "
-        "rate-limits cloud servers; please reload the page in a few minutes.\n\n"
+        "rate-limits cloud servers; please reload the page in a few minutes. The T-bill "
+        "rate needs the FRED API key in the app's secrets.\n\n"
         f"Details: {type(exc).__name__}: {exc}"
     )
     st.stop()
@@ -252,7 +263,7 @@ wealth = strategy.cumulative(returns[CHART_SERIES])
 st.html(components.section(
     "01", "Cumulative performance (growth of 1)",
     f"Value of 1 invested at the end of {month(wealth.index[0])}; the first monthly return "
-    f"is {month(eff_start)}. Trend strategy after {cost_bps} bp transaction costs; the "
+    f"is {month(eff_start)}. As in the notebook, each month is dated by its first day. Trend strategy after {cost_bps} bp transaction costs; the "
     "equal-weight benchmark and SPY carry no costs.",
 ))
 log_scale = st.toggle("Logarithmic scale", value=True,
@@ -354,7 +365,7 @@ of the growth-of-1 series.
 
 **Data.** Prices: monthly adjusted close (dividends and splits) from Yahoo Finance via
 `yfinance`. Cash and risk-free rate: 3-month Treasury bill, secondary market rate (TB3MS)
-from FRED, Federal Reserve Bank of St. Louis, converted to a monthly return with
+from the FRED API, Federal Reserve Bank of St. Louis, converted to a monthly return with
 ÷ 100 ÷ 12; each month earns the rate of the previous month, which is known when the
 month starts. Prices are downloaded from February 2006 to December 2025; the evaluation
 runs from {month(eff_start)} to {month(returns.index[-1])} with monthly returns.
@@ -367,7 +378,7 @@ runs from {month(eff_start)} to {month(returns.index[-1])} with monthly returns.
 export = returns.assign(**{"Risk-free (TB3MS)": bt["rf"],
                            "Cash share": detail["cash"],
                            "Turnover": detail["turnover"]})
-export.index.name = "Month end"
+export.index.name = "Month (first day)"
 st.download_button(
     "Download monthly returns (CSV)",
     data=export.to_csv(float_format="%.8f").encode("utf-8"),

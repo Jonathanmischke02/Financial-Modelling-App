@@ -15,7 +15,7 @@ APP = str(Path(__file__).resolve().parents[1] / "app.py")
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.setattr(s, "load_prices", lambda *a, **k: make_prices())
-    monkeypatch.setattr(s, "load_rf", lambda *a, **k: s.tb3ms_to_monthly(make_tb3ms()))
+    monkeypatch.setattr(s, "load_tb3ms", lambda *a, **k: make_tb3ms())
     st.cache_data.clear()
     yield AppTest.from_file(APP, default_timeout=60)
     st.cache_data.clear()

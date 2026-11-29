@@ -2,4 +2,5 @@ streamlit>=1.67
 pandas>=2.2
 numpy>=1.26
 yfinance>=0.2.54
+fredapi>=0.5
 altair>=6.0

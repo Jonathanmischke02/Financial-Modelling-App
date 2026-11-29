@@ -8,8 +8,9 @@ import strategy as s
 
 
 def make_prices(seed: int = 0) -> pd.DataFrame:
-    """Random-walk month-end prices, Feb 2006 to Dec 2025 (the notebook's download period)."""
-    idx = pd.date_range("2006-02-28", "2025-12-31", freq="ME")
+    """Random-walk monthly prices, Feb 2006 to Dec 2025 (the notebook's download period),
+    labelled by the first day of the month as in the notebook."""
+    idx = pd.date_range("2006-02-01", "2025-12-01", freq="MS")
     rng = np.random.default_rng(seed)
     monthly = rng.normal(0.005, 0.04, size=(len(idx), len(s.TICKERS)))
     return pd.DataFrame(100 * np.cumprod(1 + monthly, axis=0), index=idx, columns=s.TICKERS)
@@ -36,4 +37,5 @@ def tb3ms() -> pd.Series:
 
 @pytest.fixture
 def rf(tb3ms) -> pd.Series:
-    return s.tb3ms_to_monthly(tb3ms)
+    """The T-bill rate in % p.a., which is what run_backtest takes."""
+    return tb3ms

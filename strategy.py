@@ -15,8 +15,9 @@ Assumptions (all taken from the notebook):
 - Signal: month-end price > simple moving average of the last SMA_WINDOW
   month-end prices (Faber, 2007); the signal of month t is traded for month
   t + LAG (no look-ahead)
-- Cash and risk-free rate: FRED TB3MS (3-month T-bill, % p.a.) / 100 / 12,
-  using the rate of the PREVIOUS month (known at the start of the month)
+- Cash and risk-free rate: FRED TB3MS (3-month T-bill, % p.a.) through the
+  FRED API, / 100 / 12, using the rate of the PREVIOUS month (known at the
+  start of the month)
 - Transaction costs: COST_BPS per unit of turnover, turnover = sum |w_t - w_t-1|
   over the five ETFs. Only switches caused by the signal are charged; the
   initial purchase, the small rebalancing trades and the benchmarks are not
@@ -26,12 +27,14 @@ Assumptions (all taken from the notebook):
   against SPY on excess returns (alpha annualised, beta not); information
   ratio against the equal-weight benchmark
 
-The only difference from the notebook is the date label: the notebook labels
-each month by its first day, this module by its last day (the prices are
-month-end prices). The values are identical.
+Dates: as in the notebook, every month is labelled by its FIRST day. The row
+2008-10-01 holds the price at the end of October 2008 and the return of
+October 2008.
 """
 
 from __future__ import annotations
+
+import os
 
 import numpy as np
 import pandas as pd
@@ -50,8 +53,8 @@ TICKERS = list(ASSET_NAMES)
 
 DATA_START = "2006-02-01"   # first month with data for all five ETFs (DBC: 3 Feb 2006)
 DATA_END = "2026-01-01"     # exclusive in yfinance -> last month = Dec 2025
-EVAL_START = "2007-01-31"   # first month of the evaluation
-EVAL_END = "2025-12-31"     # last month of the evaluation
+EVAL_START = "2007-01-01"   # first month of the evaluation
+EVAL_END = "2025-12-01"     # last month of the evaluation
 
 SMA_WINDOW = 10             # moving-average window in months
 WEIGHT_PER_ASSET = 0.20     # weight of each asset when its trend is positive
@@ -59,8 +62,9 @@ LAG = 1                     # signal of month t is traded for month t+1
 COST_BPS = 10.0             # 0.10 % cost per unit of turnover
 
 PERIODS_PER_YEAR = 12
+RF_SERIES = "TB3MS"         # 3-month T-bill rate, monthly, % p.a.
 RF_START = "2006-01-01"
-FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=TB3MS"
+FRED_KEY_NAME = "FRED_API_KEY"   # name of the secret / environment variable with the key
 
 # Portfolio names (same as in the notebook)
 STRATEGY_NET = "Strategy (net)"
@@ -73,10 +77,10 @@ MARKET = "SPY"
 # Data (notebook sections 2, 3 and 5)
 # --------------------------------------------------------------------------
 def load_prices(tickers=TICKERS, start=DATA_START, end=DATA_END) -> pd.DataFrame:
-    """Monthly adjusted close prices from Yahoo Finance, labelled by month end.
+    """Monthly adjusted close prices from Yahoo Finance.
 
     Yahoo labels a monthly bar with the first day of the month, but its close
-    is the price on the last trading day of that month.
+    is the price on the last trading day of that month. We keep that label.
     """
     import yfinance as yf
 
@@ -89,7 +93,7 @@ def load_prices(tickers=TICKERS, start=DATA_START, end=DATA_END) -> pd.DataFrame
     px = px.reindex(columns=list(tickers))
     if px.index.tz is not None:
         px.index = px.index.tz_localize(None)
-    px.index = px.index.to_period("M").to_timestamp() + pd.offsets.MonthEnd(0)
+    px.index = px.index.to_period("M").to_timestamp()    # first day of the month, as FRED
     px.index.name = "Date"
     if not px.index.is_unique:
         raise RuntimeError("Duplicate months in the price data from Yahoo Finance. "
@@ -107,26 +111,35 @@ def load_prices(tickers=TICKERS, start=DATA_START, end=DATA_END) -> pd.DataFrame
     return px
 
 
-def load_rf(start=RF_START, end=EVAL_END, url=FRED_URL) -> pd.Series:
-    """Monthly cash return (decimal) from FRED TB3MS, labelled by month end.
+def load_tb3ms(api_key: str | None = None, start=RF_START, end=EVAL_END) -> pd.Series:
+    """TB3MS (3-month T-bill rate, % p.a.) from the FRED API, as in the notebook.
 
-    The app reads the public FRED CSV of the series, so that no API key has to
-    be stored in the repository; the values are the same as through the API.
+    The key is the group's own free, read-only FRED key. It is NOT stored in the
+    repository: pass it in, or set the environment variable FRED_API_KEY (the app
+    reads it from Streamlit's secrets).
     """
-    raw = pd.read_csv(url, index_col=0, parse_dates=True)
-    tb3ms = pd.to_numeric(raw.iloc[:, 0], errors="coerce").loc[start:end]
-    return tb3ms_to_monthly(tb3ms)
+    api_key = api_key or os.environ.get(FRED_KEY_NAME)
+    if not api_key:
+        raise RuntimeError(f"No FRED API key found. Set {FRED_KEY_NAME} in "
+                           ".streamlit/secrets.toml (local) or in the app's Secrets "
+                           "settings (Streamlit Cloud).")
+    from fredapi import Fred
+
+    tb3ms = Fred(api_key=api_key).get_series(RF_SERIES, observation_start=start,
+                                             observation_end=end)
+    tb3ms.index = tb3ms.index.to_period("M").to_timestamp()   # same monthly labels as prices
+    tb3ms.name = RF_SERIES
+    return tb3ms
 
 
-def tb3ms_to_monthly(tb3ms: pd.Series) -> pd.Series:
-    """TB3MS in % p.a. (e.g. 4.5) -> monthly cash return, labelled by month end.
+def monthly_rf(tb3ms: pd.Series, index: pd.Index) -> pd.Series:
+    """TB3MS in % p.a. (e.g. 4.5) -> monthly cash return on the months of `index`.
 
-    The return of month t uses the rate of month t-1 (notebook section 6): a
-    T-bill bought at the start of the month earns the rate known at that
-    moment. `tb3ms` must be the complete monthly series without gaps.
+    The return of month t uses the rate of month t-1 (notebook sections 5 and 6):
+    a T-bill bought at the start of the month earns the rate known at that moment.
     """
-    rf = tb3ms.shift(1) / 100 / PERIODS_PER_YEAR
-    rf.index = pd.DatetimeIndex(rf.index).to_period("M").to_timestamp() + pd.offsets.MonthEnd(0)
+    rf_annual = tb3ms.reindex(index)                 # same months as prices, in % p.a.
+    rf = rf_annual.shift(1) / 100 / PERIODS_PER_YEAR
     rf.name = "rf"
     return rf
 
@@ -156,17 +169,20 @@ def first_valid_month(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW,
 # --------------------------------------------------------------------------
 # Backtest (notebook sections 6 and 8-10, the notebook's run_strategy)
 # --------------------------------------------------------------------------
-def run_backtest(px_m: pd.DataFrame, rf: pd.Series, sma_window: int = SMA_WINDOW,
+def run_backtest(px_m: pd.DataFrame, tb3ms: pd.Series, sma_window: int = SMA_WINDOW,
                  cost_bps: float = COST_BPS, start: str = EVAL_START,
                  end: str = EVAL_END, lag: int = LAG) -> dict:
     """Run the strategy and both benchmarks and cut them to [start, end].
+
+    `px_m`: monthly prices, `tb3ms`: T-bill rate in % p.a. (both labelled by the
+    first day of the month).
 
     Returns a dict with the monthly returns (`returns`), the cash return (`rf`),
     strategy details (`detail`: gross, net, turnover, cash weight), the weights
     and the effective start (later than `start` if the moving average needs
     more months before the first signal exists).
     """
-    rf_m = rf.reindex(px_m.index)
+    rf_m = monthly_rf(tb3ms, px_m.index)                     # cash return per month
     rets = px_m / px_m.shift(1) - 1                          # simple monthly returns
 
     w = strategy_weights(px_m, sma_window, lag)              # held during month t
@@ -208,7 +224,7 @@ def run_backtest(px_m: pd.DataFrame, rf: pd.Series, sma_window: int = SMA_WINDOW
 def cumulative(r: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
     """Growth of 1, with a starting value of 1 one month before the first return."""
     growth = (1 + r).cumprod()
-    start_idx = r.index[0] - pd.offsets.MonthEnd(1)
+    start_idx = r.index[0] - pd.DateOffset(months=1)
     if isinstance(r, pd.Series):
         first = pd.Series([1.0], index=[start_idx], name=r.name)
     else:

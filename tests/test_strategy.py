@@ -55,12 +55,6 @@ def notebook_reference(prices_ms: pd.DataFrame, tb3ms: pd.Series, window=10, lag
     return R, rf_eval, turnover.loc[eval_start:eval_end], stats
 
 
-def _month_start(prices: pd.DataFrame) -> pd.DataFrame:
-    out = prices.copy()
-    out.index = out.index.to_period("M").to_timestamp()
-    return out
-
-
 @pytest.mark.parametrize("window, cost_bps, eval_start", [
     (10, 10.0, "2007-01-01"),     # the prospectus version
     (6, 25.0, "2007-01-01"),
@@ -69,11 +63,10 @@ def _month_start(prices: pd.DataFrame) -> pd.DataFrame:
 ])
 def test_matches_the_notebook(prices, tb3ms, rf, window, cost_bps, eval_start):
     R, rf_eval, turnover, stats = notebook_reference(
-        _month_start(prices), tb3ms, window=window, tc=cost_bps / 10_000, eval_start=eval_start)
-    start = pd.Timestamp(eval_start) + pd.offsets.MonthEnd(0)
-    bt = s.run_backtest(prices, rf, sma_window=window, cost_bps=cost_bps, start=start)
+        prices, tb3ms, window=window, tc=cost_bps / 10_000, eval_start=eval_start)
+    bt = s.run_backtest(prices, tb3ms, sma_window=window, cost_bps=cost_bps, start=eval_start)
 
-    assert len(bt["returns"]) == len(R)
+    assert bt["returns"].index.equals(R.index)          # same dates as the notebook
     assert list(bt["returns"].columns) == list(R.columns)
     np.testing.assert_allclose(bt["returns"].values, R.values, rtol=0, atol=1e-15)
     np.testing.assert_allclose(bt["rf"].values, rf_eval.values, rtol=0, atol=1e-18)
@@ -87,16 +80,41 @@ def test_matches_the_notebook(prices, tb3ms, rf, window, cost_bps, eval_start):
 
 # Risk-free rate -------------------------------------------------------------
 def test_rf_conversion_alignment_and_one_month_lag(prices, tb3ms):
-    rf = s.tb3ms_to_monthly(tb3ms)
-    # FRED dates on the 1st, prices on the month end -> must line up after conversion
-    assert rf.loc[prices.index[0]:].index.equals(prices.index)
-    assert rf.index.is_month_end.all()
+    rf = s.monthly_rf(tb3ms, prices.index)
+    assert rf.index.equals(prices.index)
     # the return of month t uses the rate of month t-1
-    assert rf.loc["2008-10-31"] == pytest.approx(tb3ms.loc["2008-09-01"] / 100 / 12)
-    assert np.isnan(rf.iloc[0])
+    assert rf.loc["2008-10-01"] == pytest.approx(tb3ms.loc["2008-09-01"] / 100 / 12)
+    assert np.isnan(rf.iloc[0])                 # as in the notebook: no rate before Feb 2006
 
-    flat = s.tb3ms_to_monthly(make_tb3ms(2.4))
+    flat = s.monthly_rf(make_tb3ms(2.4), prices.index)
     assert np.allclose(flat.iloc[1:].values, 0.024 / 12)
+
+
+def test_load_tb3ms_needs_a_key_and_uses_the_fred_api(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.delenv(s.FRED_KEY_NAME, raising=False)
+    with pytest.raises(RuntimeError, match="FRED API key"):
+        s.load_tb3ms()
+
+    calls = {}
+
+    class FakeFred:
+        def __init__(self, api_key):
+            calls["key"] = api_key
+
+        def get_series(self, series, observation_start, observation_end):
+            calls["args"] = (series, observation_start, observation_end)
+            return make_tb3ms()
+
+    monkeypatch.setitem(sys.modules, "fredapi", types.SimpleNamespace(Fred=FakeFred))
+    monkeypatch.setenv(s.FRED_KEY_NAME, "from-env")
+    tb = s.load_tb3ms()
+    assert calls == {"key": "from-env", "args": ("TB3MS", "2006-01-01", "2025-12-01")}
+    assert tb.index[0] == pd.Timestamp("2006-01-01") and tb.index[-1] == pd.Timestamp("2025-12-01")
+    s.load_tb3ms("explicit")
+    assert calls["key"] == "explicit"
 
 
 # Timing ---------------------------------------------------------------------
@@ -120,7 +138,7 @@ def test_weight_is_previous_month_end_signal(prices, rf):
     bt = s.run_backtest(prices, rf)
     signal = s.trend_signal(prices)
     for t in bt["returns"].index:
-        t_prev = t - pd.offsets.MonthEnd(1)
+        t_prev = t - pd.DateOffset(months=1)
         assert (bt["weights"].loc[t] == s.WEIGHT_PER_ASSET * signal.loc[t_prev]).all()
 
 
@@ -146,6 +164,7 @@ def test_all_cash_portfolio_earns_rf(prices, rf):
     bt = s.run_backtest(falling, rf)
     assert (bt["weights"] == 0).all().all()
     assert np.allclose(bt["returns"][NET], bt["rf"])
+    assert np.allclose(bt["rf"], s.monthly_rf(rf, falling.index).loc[bt["rf"].index])
     assert (bt["detail"]["turnover"] == 0).all()
 
 
@@ -176,7 +195,7 @@ def test_initial_purchase_is_not_charged(prices, rf):
     bt = s.run_backtest(prices, rf)
     w_all = s.strategy_weights(prices)
     first = bt["returns"].index[0]
-    before = first - pd.offsets.MonthEnd(1)
+    before = first - pd.DateOffset(months=1)
     expected = (w_all.loc[first] - w_all.loc[before]).abs().sum()
     assert bt["detail"]["turnover"].iloc[0] == pytest.approx(expected)
 
@@ -185,10 +204,10 @@ def test_initial_purchase_is_not_charged(prices, rf):
 def test_default_run_period_and_no_nans(prices, rf):
     bt = s.run_backtest(prices, rf)
     r = bt["returns"]
-    assert r.index[0] == pd.Timestamp("2007-01-31")
-    assert r.index[-1] == pd.Timestamp("2025-12-31")
+    assert r.index[0] == pd.Timestamp("2007-01-01")
+    assert r.index[-1] == pd.Timestamp("2025-12-01")
     assert len(r) == 228
-    assert bt["eff_start"] == pd.Timestamp("2007-01-31")
+    assert bt["eff_start"] == pd.Timestamp("2007-01-01")
     assert not r.isna().any().any()
     assert not bt["detail"].isna().any().any()
     assert list(r.columns) == ["Strategy (net)", "Strategy (gross)", "Equal-weight 20%", "SPY"]
@@ -197,7 +216,7 @@ def test_default_run_period_and_no_nans(prices, rf):
 def test_longer_sma_moves_start_later(prices, rf):
     bt10 = s.run_backtest(prices, rf, sma_window=10)
     bt12 = s.run_backtest(prices, rf, sma_window=12)
-    assert bt12["eff_start"] == pd.Timestamp("2007-02-28")
+    assert bt12["eff_start"] == pd.Timestamp("2007-02-01")
     assert bt12["eff_start"] > bt10["eff_start"]
     assert bt12["returns"].index[0] == bt12["eff_start"]
 
@@ -205,7 +224,7 @@ def test_longer_sma_moves_start_later(prices, rf):
 # Performance measures -------------------------------------------------------
 def test_alpha_beta_on_constructed_series(prices, rf):
     market = prices["SPY"].pct_change().dropna()
-    rf_m = rf.reindex(market.index)
+    rf_m = s.monthly_rf(rf, prices.index).reindex(market.index).fillna(0.002)
     r = rf_m + 0.002 + 0.5 * (market - rf_m)
     stats = s.perf_stats(r, rf_m, market, market)
     assert stats["Beta vs SPY"] == pytest.approx(0.5)
@@ -230,14 +249,14 @@ def test_stats_table_shape_and_benchmark_rows(prices, rf):
 def test_cumulative_starts_at_one_a_month_early(prices, rf):
     bt = s.run_backtest(prices, rf)
     cum = s.cumulative(bt["returns"])
-    assert cum.index[0] == pd.Timestamp("2006-12-31")
+    assert cum.index[0] == pd.Timestamp("2006-12-01")       # = end of December 2006
     assert (cum.iloc[0] == 1.0).all()
     assert len(cum) == len(bt["returns"]) + 1
     assert cum["SPY"].iloc[-1] == pytest.approx((1 + bt["returns"]["SPY"]).prod())
 
 
 def test_drawdown_simple_case():
-    idx = pd.date_range("2020-01-31", periods=3, freq="ME")
+    idx = pd.date_range("2020-01-01", periods=3, freq="MS")
     r = pd.Series([0.10, -0.50, 0.20], index=idx)
     dd = s.drawdown(r)
     assert dd.max() == pytest.approx(0.50)       # a loss is a positive number
@@ -266,7 +285,7 @@ def _monthly_frame(drop=None):
     return pd.concat({"Close": close}, axis=1)
 
 
-def test_load_prices_uses_the_notebook_download_and_labels_month_ends(monkeypatch):
+def test_load_prices_uses_the_notebook_download_and_labels(monkeypatch):
     calls = []
     _fake_yf(monkeypatch, _monthly_frame(), calls)
     px = s.load_prices()
@@ -274,9 +293,9 @@ def test_load_prices_uses_the_notebook_download_and_labels_month_ends(monkeypatc
     assert (calls[0]["start"], calls[0]["end"]) == ("2006-02-01", "2026-01-01")
     assert list(px.columns) == s.TICKERS
     assert px.shape == (239, 5)
-    assert px.index[0] == pd.Timestamp("2006-02-28")
+    assert px.index[0] == pd.Timestamp("2006-02-01")
     assert px.index[-1] == pd.Timestamp(s.EVAL_END)
-    assert px.index.is_month_end.all()
+    assert px.index.is_month_start.all()
 
 
 def test_load_prices_rejects_empty_and_incomplete_downloads(monkeypatch):
