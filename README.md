@@ -143,10 +143,10 @@ pytest -q
 ## Use of generative AI
 
 - **Tool:** Claude Code (Anthropic).
-- **Purpose:** writing the app (`app.py`), the automated tests, the repository setup and this
-  README from the group's written specification of the strategy and its calculation
-  assumptions. The strategy, the assets, the benchmarks and the assumptions were chosen by
-  the group.
+- **Purpose:** coding assistance. We built the app with the help of Claude Code: it
+  helped write the page (`app.py`), the charts, the automated tests and this README,
+  following our instructions and our notebook. The strategy, the assets, the benchmarks
+  and the assumptions were chosen by the group.
 - **How the output was checked:** the calculations are not AI-written: `strategy.py`
   contains the code of the group's notebook, and an automated test fails if the two
   differ. Further automated tests on synthetic data (for example: a price shock in month
