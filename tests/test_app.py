@@ -25,8 +25,8 @@ def test_app_runs_with_defaults(app):
     at = app.run()
     assert not at.exception
     assert len(at.metric) == 4
-    assert [m.label for m in at.metric] == ["Ann. return", "Ann. volatility",
-                                            "Sharpe ratio", "Max drawdown"]
+    assert [m.label for m in at.metric] == ["Average return p.a.", "Volatility p.a.",
+                                            "Sharpe ratio", "Maximum drawdown"]
     assert len(at.success) == 1 and "match the prospectus" in at.success[0].value
     assert len(at.info) == 0
 
@@ -34,7 +34,7 @@ def test_app_runs_with_defaults(app):
 def test_app_shows_variant_when_inputs_change(app):
     at = app.run()
     at.sidebar.slider[0].set_value(6)
-    at.sidebar.radio[0].set_value("SPY")
+    at.sidebar.slider[1].set_value(25)
     at.run()
     assert not at.exception
     assert len(at.metric) == 4
@@ -53,3 +53,11 @@ def test_app_reports_data_errors_gracefully(monkeypatch):
     assert not at.exception
     assert len(at.error) == 1
     assert len(at.metric) == 0
+
+
+def test_app_moves_the_start_for_a_12_month_average(app):
+    at = app.run()
+    at.sidebar.slider[0].set_value(12)
+    at.run()
+    assert not at.exception
+    assert any("Feb 2007 instead of Jan 2007" in c.value for c in at.caption)

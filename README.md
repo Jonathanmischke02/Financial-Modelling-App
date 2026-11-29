@@ -34,21 +34,22 @@ measures, the cumulative performance, the drawdowns, the allocation over time an
 current positioning, compared with two
 benchmarks:
 
-1. **Equal weight 5 assets** – the same five ETFs at 20 % each, rebalanced monthly, without
+1. **Equal-weight 20%** – the same five ETFs at 20 % each, rebalanced monthly, without
    the trend filter. This isolates the effect of the filter.
-2. **SPY** – buy and hold.
+2. **SPY** – the US equity market.
 
-With the default inputs, the app shows the numbers reported in the group's prospectus and
-notebook.
+The calculations in `strategy.py` follow the group's backtest notebook step by step. With
+the default inputs, the app shows the numbers of Table 1 in the notebook and the
+prospectus. Yahoo Finance revises adjusted prices slightly over time, so a later run can
+differ in the last decimal.
 
 ## Inputs
 
 | Input | Range | Default |
 |---|---|---|
 | Moving-average window | 3–12 months | 10 months |
-| Transaction costs | 0–50 bp per unit of one-way turnover | 10 bp |
-| Start of evaluation | Jan 2007 – Dec 2021 (end fixed at Oct 2026) | Jan 2007 |
-| Benchmark for alpha, beta and information ratio | Equal weight 5 assets / SPY | Equal weight 5 assets |
+| Transaction costs | 0–50 bp per unit of turnover | 10 bp |
+| Start of evaluation | Jan 2007 – Dec 2020 (end fixed at Dec 2025) | Jan 2007 |
 | Logarithmic scale for the cumulative chart (display only) | on / off | on |
 
 ## Data sources
@@ -56,10 +57,12 @@ notebook.
 Both are retrieved through public APIs when the app starts and cached for 24 hours. No data
 files are stored in this repository and no API key is needed.
 
-- **Prices:** adjusted close (dividends and splits) from Yahoo Finance via
-  [`yfinance`](https://github.com/ranaroussi/yfinance), sampled at month end.
-- **Risk-free rate:** 3-Month Treasury Bill Secondary Market Rate (`TB3MS`) from
-  [FRED](https://fred.stlouisfed.org/series/TB3MS), Federal Reserve Bank of St. Louis.
+- **Prices:** monthly adjusted close (dividends and splits) from Yahoo Finance via
+  [`yfinance`](https://github.com/ranaroussi/yfinance), February 2006 to December 2025.
+- **Cash and risk-free rate:** 3-Month Treasury Bill Secondary Market Rate (`TB3MS`) from
+  [FRED](https://fred.stlouisfed.org/series/TB3MS), Federal Reserve Bank of St. Louis. The
+  notebook reads the series through the FRED API with the group's key; the app reads the
+  public CSV of the same series, so that no key is stored in this repository.
 
 ## Run locally
 
@@ -96,8 +99,8 @@ pytest -q
 | `ui/theme.py` | Fonts and CSS for Streamlit's built-in widgets. |
 | `ui/charts.py` | The four Altair charts. |
 | `ui/components.py` | Custom HTML parts: masthead, performance table, positioning cards. |
-| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Single source of truth, shared with the notebook. |
-| `tests/test_strategy.py` | Tests of the calculations (no look-ahead, risk-free alignment, costs, alpha/beta, drawdown, …). |
+| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Follows the notebook step by step. |
+| `tests/test_strategy.py` | Tests of the calculations (same results as the notebook's steps, no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |
 | `tests/test_app.py` | End-to-end tests of the app with `streamlit.testing`. |
 | `requirements.txt` | Dependencies of the app. |
 | `requirements-dev.txt` | Dependencies of the app plus `pytest`. |
@@ -107,17 +110,17 @@ pytest -q
 
 | Topic | Assumption |
 |---|---|
-| Sample | Data downloaded from 2006-01-01. Evaluation from 2007-01-31 to 2026-10-31 (DBC starts trading in February 2006, and the signal needs a 10-month warm-up). The dates are constants in `strategy.py`. |
+| Sample | Prices from February 2006 (DBC starts trading on 3 Feb 2006) to December 2025. Evaluation from January 2007 to December 2025, 228 months: the 10-month average needs ten months of prices first. The dates are constants in `strategy.py`. |
 | Frequency | Monthly. Month-end adjusted close prices; monthly simple returns. |
 | Signal timing | The signal at the end of month *t* sets the weights for month *t+1* (`weights = 0.2 * signal.shift(1)`). Decisions use only information available at the time. |
-| Warm-up | While the moving average is undefined, there is no signal. The evaluation starts in the first month in which every asset has a lagged signal. |
-| Risk-free rate | TB3MS is an annualised percentage; it is converted to a monthly return with ÷ 100 ÷ 12 and re-dated from the first day of the month to the month end. Cash in month *t* earns the TB3MS value of month *t*. |
-| Annualisation | Mean × 12, volatility × √12, arithmetic mean. |
+| Warm-up | While the moving average is undefined, there is no signal. The evaluation starts in the first month in which every asset has a weight (February 2007 for a 12-month average). |
+| Cash and risk-free rate | TB3MS is an annualised percentage; it is converted to a monthly return with ÷ 100 ÷ 12. Month *t* earns the rate of month *t−1*, which is known when the month starts. |
+| Annualisation | Mean × 12, volatility × √12. CAGR is the geometric return per year. |
 | Sharpe ratio | Annualised mean excess return ÷ annualised standard deviation of excess returns. |
-| Alpha and beta | OLS regression of monthly excess returns on the excess returns of the benchmark. Alpha is annualised (× 12); beta is not annualised. |
-| Information ratio | Annualised mean active return (portfolio − benchmark) ÷ annualised tracking error. |
-| Maximum drawdown | Largest decline of the growth-of-1 series from its previous high-water mark. |
-| Transaction costs | 10 bp per unit of one-way turnover in the risky assets. Turnover at the start of month *t* is Σ\|target weight − drifted weight at the end of *t−1*\|; the first month includes the initial purchase. Charged to the strategy and to the equal-weight benchmark; SPY buy-and-hold has no costs. |
+| Beta and alpha | Measured against SPY on monthly excess returns: beta = covariance ÷ variance of SPY's excess return, alpha = mean excess return − beta × SPY's mean excess return. Alpha is annualised (× 12); beta is not annualised. |
+| Information ratio | Annualised mean active return ÷ annualised tracking error, against the equal-weight benchmark. |
+| Maximum drawdown | Largest decline of the growth-of-1 series from its previous high-water mark, shown as a positive loss. |
+| Transaction costs | 10 bp per unit of turnover, turnover = Σ\|weight in *t* − weight in *t−1*\| over the five ETFs. Only the switches caused by the signal are charged. The small trades that bring drifting weights back to 20 %, the initial purchase and T-bill trades are not charged; the benchmarks carry no costs. |
 | Cumulative chart | Growth of 1. All series start at 1 one month before the first return. |
 
 ## Use of generative AI
@@ -131,8 +134,10 @@ pytest -q
   (for example: a price shock in month *t* must not change the weight held in month *t*; an
   all-cash portfolio must earn exactly the risk-free rate; a constructed series must return
   the known alpha and beta); a run on live data with plausibility checks (cash share rises
-  in 2008–09, the strategy's drawdown is far smaller than the benchmarks'); `<TO BE COMPLETED
-  BY THE GROUP: comparison of the app's default table with the notebook, code review>`.
+  in 2008–09, the strategy's drawdown is far smaller than the benchmarks'); a test that
+  writes out the notebook's steps independently and requires `strategy.py` to return the
+  same monthly returns and performance measures; a comparison of the app's default table
+  with Table 1 of the notebook on live data; `<TO BE COMPLETED BY THE GROUP: code review>`.
 
 ## Reference
 

@@ -6,9 +6,9 @@ always means "the trend strategy".
 """
 
 # Series names (must match the column names produced by strategy.run_backtest)
-STRATEGY = "Trend strategy"
-GROSS = "Trend strategy (gross)"
-EQUAL_WEIGHT = "Equal weight 5 assets"
+STRATEGY = "Strategy (net)"
+GROSS = "Strategy (gross)"
+EQUAL_WEIGHT = "Equal-weight 20%"
 SPY = "SPY"
 CHART_SERIES = [STRATEGY, EQUAL_WEIGHT, SPY]
 

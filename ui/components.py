@@ -170,7 +170,7 @@ def css() -> str:
 }}
 .taa .taa-table tbody th.taa-col-name {{ padding-left: 1.85rem; }}
 .taa .taa-table td.taa-cell {{ font-family: {FONT_MONO}; font-variant-numeric: tabular-nums; }}
-.taa .taa-table thead th:not(.taa-col-name) {{ width: 10.5%; }}
+.taa .taa-table thead th:not(.taa-col-name) {{ width: 9.5%; }}
 .taa .taa-table td.taa-cell-missing {{ color: {INK_FAINT}; }}
 .taa .taa-swatch {{
   display: inline-block; width: 0.5rem; height: 0.5rem; margin: 0 0.6rem 0 -1.1rem;
@@ -319,11 +319,11 @@ def section(kicker: str, title: str, note: str = "") -> str:
     )
 
 
-def performance_table(table: pd.DataFrame, highlight: str, benchmark: str) -> str:
+def performance_table(table: pd.DataFrame, highlight: str, benchmarks: list[str]) -> str:
     """Performance table. `table` holds preformatted strings; index = portfolio names.
 
-    `highlight` is the row to emphasise (the strategy), `benchmark` the row that is
-    the regression benchmark (its alpha / beta / IR cells are "–").
+    `highlight` is the row to emphasise (the strategy), `benchmarks` the rows that
+    are tagged as benchmarks.
     """
     head = "".join(f'<th scope="col" class="taa-label">{escape(str(c))}</th>'
                    for c in table.columns)
@@ -341,7 +341,7 @@ def performance_table(table: pd.DataFrame, highlight: str, benchmark: str) -> st
         swatch = (f'<span class="taa-swatch" style="background:{colour}" aria-hidden="true">'
                   '</span>') if colour else ""
         tag = ('<span class="taa-label taa-row-tag">benchmark</span>'
-               if name == benchmark else "")
+               if name in benchmarks else "")
         cells = ""
         for value in row:
             text = str(value).strip()
@@ -351,8 +351,9 @@ def performance_table(table: pd.DataFrame, highlight: str, benchmark: str) -> st
         body += (f'<tr{row_class}><th scope="row" class="taa-col-name">{swatch}'
                  f'{escape(name)}{tag}</th>{cells}</tr>')
     caption = (f"Performance measures by portfolio. Highlighted row: {highlight}. "
-               f"Alpha, beta and information ratio are measured against {benchmark}.")
-    hidden = [str(c).split(" (")[0].lower() for c in table.columns[3:]]
+               "Beta and alpha are measured against SPY, the information ratio against "
+               "the equal-weight portfolio.")
+    hidden = [str(c) for c in table.columns[3:]]
     hint = ""
     if hidden:
         listed = hidden[0] if len(hidden) == 1 else f'{", ".join(hidden[:-1])} and {hidden[-1]}'

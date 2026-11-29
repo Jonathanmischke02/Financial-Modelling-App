@@ -1,26 +1,34 @@
 """
 Core logic for the Trend-Following Tactical Asset Allocation strategy
-(2270 Financial Modeling, Nova SBE - group assignment).
+(2270 Financial Modeling, Nova SBE - group assignment, Moodle group AE).
 
-This module is the single source of truth for all calculations.
-The Streamlit app imports it; the Colab notebook must use the SAME functions
-(copy them 1:1 into a notebook cell) so that every number matches.
+This module is the single source of truth for every number the Streamlit app
+shows. It follows the group's backtest notebook step by step (the notebook
+sections are named in the comments), so that with the default inputs the app
+reproduces Table 1 of the notebook and the prospectus.
 
-Fixed group assumptions (see project plan, section 1 - do not change alone):
-- Assets: SPY, EFA, IEF, VNQ, DBC, 20 % each when in trend, otherwise cash
-- Signal: month-end adjusted close > simple moving average of the last
-  SMA_WINDOW month-end closes (Faber, 2007); decided at end of month t,
-  applied to the return of month t+1 (no look-ahead)
-- Prices: adjusted close (dividends and splits) from Yahoo Finance (yfinance)
-- Risk-free rate: FRED TB3MS (3-month T-bill, annualised %), converted with
-  /100/12 and re-dated to the month end
-- Evaluation: 2007-01-31 to 2026-10-31, monthly returns
-- Primary benchmark (alpha, beta, IR): same 5 assets at 20 % each, no filter,
-  rebalanced monthly. Secondary benchmark: SPY (buy and hold)
-- Annualisation: mean x 12, volatility x sqrt(12), arithmetic mean;
-  alpha/beta from OLS of excess returns; alpha annualised, beta not
-- Transaction costs: COST_BPS per unit of one-way turnover in the risky
-  assets, including turnover from weight drift within the month
+Assumptions (all taken from the notebook):
+- Assets: SPY, EFA, IEF, VNQ, DBC, 20 % each when in trend, otherwise T-bills
+- Prices: monthly adjusted close (splits and dividends) from Yahoo Finance,
+  downloaded with interval="1mo" from Feb 2006 to Dec 2025
+- Evaluation: January 2007 to December 2025 (228 months), monthly simple returns
+- Signal: month-end price > simple moving average of the last SMA_WINDOW
+  month-end prices (Faber, 2007); the signal of month t is traded for month
+  t + LAG (no look-ahead)
+- Cash and risk-free rate: FRED TB3MS (3-month T-bill, % p.a.) / 100 / 12,
+  using the rate of the PREVIOUS month (known at the start of the month)
+- Transaction costs: COST_BPS per unit of turnover, turnover = sum |w_t - w_t-1|
+  over the five ETFs. Only switches caused by the signal are charged; the
+  initial purchase, the small rebalancing trades and the benchmarks are not
+- Benchmarks: (1) the same five ETFs at 20 % each without the filter,
+  rebalanced monthly; (2) SPY
+- Performance measures: mean x 12, volatility x sqrt(12); beta and alpha
+  against SPY on excess returns (alpha annualised, beta not); information
+  ratio against the equal-weight benchmark
+
+The only difference from the notebook is the date label: the notebook labels
+each month by its first day, this module by its last day (the prices are
+month-end prices). The values are identical.
 """
 
 from __future__ import annotations
@@ -29,9 +37,8 @@ import numpy as np
 import pandas as pd
 
 # --------------------------------------------------------------------------
-# Parameters (defaults = the version reported in the prospectus)
+# Parameters (defaults = the version reported in the notebook and prospectus)
 # --------------------------------------------------------------------------
-TICKERS = ["SPY", "EFA", "IEF", "VNQ", "DBC"]
 ASSET_NAMES = {
     "SPY": "US equities",
     "EFA": "Developed ex-US equities",
@@ -39,194 +46,218 @@ ASSET_NAMES = {
     "VNQ": "US real estate (REITs)",
     "DBC": "Commodities",
 }
-WEIGHT_PER_ASSET = 0.20
-SMA_WINDOW = 10            # months
-COST_BPS = 10.0            # basis points per unit of one-way turnover
-DOWNLOAD_START = "2006-01-01"   # DBC trades from Feb 2006
-EVAL_START = "2007-01-31"
-EVAL_END = "2026-10-31"
+TICKERS = list(ASSET_NAMES)
+
+DATA_START = "2006-02-01"   # first month with data for all five ETFs (DBC: 3 Feb 2006)
+DATA_END = "2026-01-01"     # exclusive in yfinance -> last month = Dec 2025
+EVAL_START = "2007-01-31"   # first month of the evaluation
+EVAL_END = "2025-12-31"     # last month of the evaluation
+
+SMA_WINDOW = 10             # moving-average window in months
+WEIGHT_PER_ASSET = 0.20     # weight of each asset when its trend is positive
+LAG = 1                     # signal of month t is traded for month t+1
+COST_BPS = 10.0             # 0.10 % cost per unit of turnover
+
 PERIODS_PER_YEAR = 12
+RF_START = "2006-01-01"
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=TB3MS"
 
+# Portfolio names (same as in the notebook)
+STRATEGY_NET = "Strategy (net)"
+STRATEGY_GROSS = "Strategy (gross)"
+EQUAL_WEIGHT = "Equal-weight 20%"
+MARKET = "SPY"
+
 
 # --------------------------------------------------------------------------
-# Data
+# Data (notebook sections 2, 3 and 5)
 # --------------------------------------------------------------------------
-def load_prices(tickers=TICKERS, start=DOWNLOAD_START, end=EVAL_END) -> pd.DataFrame:
-    """Month-end adjusted close prices from Yahoo Finance."""
+def load_prices(tickers=TICKERS, start=DATA_START, end=DATA_END) -> pd.DataFrame:
+    """Monthly adjusted close prices from Yahoo Finance, labelled by month end.
+
+    Yahoo labels a monthly bar with the first day of the month, but its close
+    is the price on the last trading day of that month.
+    """
     import yfinance as yf
 
-    # yfinance treats `end` as exclusive -> add a few days
-    end_excl = (pd.Timestamp(end) + pd.Timedelta(days=5)).strftime("%Y-%m-%d")
-    raw = yf.download(list(tickers), start=start, end=end_excl,
+    raw = yf.download(list(tickers), start=start, end=end, interval="1mo",
                       auto_adjust=True, progress=False, threads=False)
     if raw is None or raw.empty:
         raise RuntimeError("No price data returned by Yahoo Finance "
                            "(rate limit or network problem). Try again later.")
     px = raw["Close"] if isinstance(raw.columns, pd.MultiIndex) else raw[["Close"]]
     px = px.reindex(columns=list(tickers))
-    px_m = px.resample("ME").last().loc[:end]
+    if px.index.tz is not None:
+        px.index = px.index.tz_localize(None)
+    px.index = px.index.to_period("M").to_timestamp() + pd.offsets.MonthEnd(0)
+    px.index.name = "Date"
+    if not px.index.is_unique:
+        raise RuntimeError("Duplicate months in the price data from Yahoo Finance. "
+                           "Try again later.")
 
     # Yahoo sometimes fails for single tickers and returns NaN columns without
     # raising - never let incomplete data through.
     incomplete = [t for t in tickers
-                  if px_m[t].isna().all()
-                  or px_m[t].loc[px_m[t].first_valid_index():].isna().any()]
+                  if px[t].isna().all()
+                  or px[t].loc[px[t].first_valid_index():].isna().any()]
     if incomplete:
         raise RuntimeError("Incomplete price data from Yahoo Finance for "
                            f"{', '.join(incomplete)} (rate limit or network "
                            "problem). Try again later.")
-    return px_m
+    return px
 
 
-def load_rf(start=DOWNLOAD_START, end=EVAL_END, url=FRED_URL) -> pd.Series:
-    """Monthly risk-free return (decimal) from FRED TB3MS, dated at month end."""
+def load_rf(start=RF_START, end=EVAL_END, url=FRED_URL) -> pd.Series:
+    """Monthly cash return (decimal) from FRED TB3MS, labelled by month end.
+
+    The app reads the public FRED CSV of the series, so that no API key has to
+    be stored in the repository; the values are the same as through the API.
+    """
     raw = pd.read_csv(url, index_col=0, parse_dates=True)
-    tb3ms = pd.to_numeric(raw.iloc[:, 0], errors="coerce")
-    return tb3ms_to_monthly(tb3ms).loc[start:end]
+    tb3ms = pd.to_numeric(raw.iloc[:, 0], errors="coerce").loc[start:end]
+    return tb3ms_to_monthly(tb3ms)
 
 
 def tb3ms_to_monthly(tb3ms: pd.Series) -> pd.Series:
-    """Annualised % (e.g. 4.5) -> monthly decimal return, index moved to month end.
+    """TB3MS in % p.a. (e.g. 4.5) -> monthly cash return, labelled by month end.
 
-    FRED dates monthly observations on the 1st of the month; prices are dated
-    at the month end, so we shift the index to align both.
+    The return of month t uses the rate of month t-1 (notebook section 6): a
+    T-bill bought at the start of the month earns the rate known at that
+    moment. `tb3ms` must be the complete monthly series without gaps.
     """
-    rf = tb3ms / 100 / PERIODS_PER_YEAR
-    rf.index = pd.DatetimeIndex(rf.index) + pd.offsets.MonthEnd(0)
+    rf = tb3ms.shift(1) / 100 / PERIODS_PER_YEAR
+    rf.index = pd.DatetimeIndex(rf.index).to_period("M").to_timestamp() + pd.offsets.MonthEnd(0)
     rf.name = "rf"
     return rf
 
 
 # --------------------------------------------------------------------------
-# Signal and weights
+# Signal and weights (notebook sections 7 and 8)
 # --------------------------------------------------------------------------
 def trend_signal(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW) -> pd.DataFrame:
-    """1 if month-end price > SMA of the last `sma_window` month-end prices, else 0.
-    NaN while the SMA is not yet defined (warm-up)."""
-    sma = px_m.rolling(sma_window).mean()
-    return (px_m > sma).astype(float).where(sma.notna())
+    """1 if the month-end price is above its moving average, 0 if not,
+    NaN while the average is not yet defined (warm-up)."""
+    sma = px_m.rolling(window=sma_window).mean()
+    return (px_m > sma).astype(int).where(sma.notna())
 
 
-def strategy_weights(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW) -> pd.DataFrame:
-    """Weights held DURING month t, decided with information up to the end of t-1."""
-    return WEIGHT_PER_ASSET * trend_signal(px_m, sma_window).shift(1)
+def strategy_weights(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW,
+                     lag: int = LAG) -> pd.DataFrame:
+    """Weight of each ETF held DURING month t: 20 % x signal at the end of month t - lag."""
+    return WEIGHT_PER_ASSET * trend_signal(px_m, sma_window).shift(lag)
 
 
-def equal_weights(px_m: pd.DataFrame) -> pd.DataFrame:
-    """Benchmark: 20 % in each asset every month, no filter."""
-    return pd.DataFrame(WEIGHT_PER_ASSET, index=px_m.index, columns=px_m.columns)
+def first_valid_month(px_m: pd.DataFrame, sma_window: int = SMA_WINDOW,
+                      lag: int = LAG) -> pd.Timestamp:
+    """First month in which every ETF has a weight (no silent cash before that)."""
+    return strategy_weights(px_m, sma_window, lag).dropna().index[0]
 
 
 # --------------------------------------------------------------------------
-# Backtest
+# Backtest (notebook sections 6 and 8-10, the notebook's run_strategy)
 # --------------------------------------------------------------------------
-def portfolio_returns(weights: pd.DataFrame, rets: pd.DataFrame, rf: pd.Series,
-                      cost_bps: float = 0.0) -> pd.DataFrame:
-    """Monthly portfolio returns before and after transaction costs.
-
-    weights: risky-asset weights held during each month (rest is cash at rf).
-    Turnover at the start of month t = sum |w_t - drifted weights at end of t-1|;
-    the first month counts the initial purchase. Costs are charged in month t.
-    """
-    w, r = weights.align(rets, join="inner")
-    rf = rf.reindex(w.index)
-    cash = 1 - w.sum(axis=1)
-    gross = (w * r).sum(axis=1) + cash * rf
-
-    drifted = (w * (1 + r)).div(1 + gross, axis=0)      # weights at end of month
-    turnover = (w - drifted.shift(1)).abs().sum(axis=1)
-    turnover.iloc[0] = w.iloc[0].abs().sum()             # initial purchase
-    net = gross - turnover * cost_bps / 10_000
-
-    return pd.DataFrame({"gross": gross, "net": net, "turnover": turnover,
-                         "cash": cash})
-
-
-def first_valid_month(px_m: pd.DataFrame, sma_window: int) -> pd.Timestamp:
-    """First month in which every asset has a signal from the previous month-end."""
-    w = strategy_weights(px_m, sma_window)
-    return w.dropna().index[0]
-
-
 def run_backtest(px_m: pd.DataFrame, rf: pd.Series, sma_window: int = SMA_WINDOW,
                  cost_bps: float = COST_BPS, start: str = EVAL_START,
-                 end: str = EVAL_END) -> dict:
-    """Run strategy and benchmarks over [start, end].
+                 end: str = EVAL_END, lag: int = LAG) -> dict:
+    """Run the strategy and both benchmarks and cut them to [start, end].
 
-    Returns a dict with monthly returns (`returns`), strategy details (`detail`),
-    weights and the effective start date (later than `start` if the SMA
-    warm-up needs it).
+    Returns a dict with the monthly returns (`returns`), the cash return (`rf`),
+    strategy details (`detail`: gross, net, turnover, cash weight), the weights
+    and the effective start (later than `start` if the moving average needs
+    more months before the first signal exists).
     """
-    rets = px_m.pct_change()
-    eff_start = max(pd.Timestamp(start), first_valid_month(px_m, sma_window))
+    rf_m = rf.reindex(px_m.index)
+    rets = px_m / px_m.shift(1) - 1                          # simple monthly returns
+
+    w = strategy_weights(px_m, sma_window, lag)              # held during month t
+    w_cash = 1 - w.sum(axis=1)                               # the rest is in T-bills
+
+    gross = (w * rets).sum(axis=1) + w_cash * rf_m           # strategy before costs
+    turnover = w.diff().abs().sum(axis=1)                    # share traded at the start of month t
+    net = gross - turnover * cost_bps / 10_000
+    ret_ew = rets.mean(axis=1)                               # 20 % in each ETF, no filter
+    ret_spy = rets[MARKET]                                   # US equity market
+
+    eff_start = max(pd.Timestamp(start), first_valid_month(px_m, sma_window, lag))
     period = slice(eff_start, pd.Timestamp(end))
 
-    w_strat = strategy_weights(px_m, sma_window).loc[period]
-    w_ew = equal_weights(px_m).loc[period]
-    r = rets.loc[period]
-    rf_p = rf.reindex(r.index)
+    returns = pd.DataFrame({
+        STRATEGY_NET: net,
+        STRATEGY_GROSS: gross,
+        EQUAL_WEIGHT: ret_ew,
+        MARKET: ret_spy,
+    }).loc[period]
+    rf_p = rf_m.loc[period]
+    w_p = w.loc[period]
+    if returns.empty:
+        raise ValueError("No months in the evaluation period.")
     if rf_p.isna().any():
-        raise ValueError("Risk-free rate missing for some months - check alignment.")
-    if r.isna().any().any() or w_strat.isna().any().any():
+        raise ValueError("T-bill rate missing for some months - check alignment.")
+    if w_p.isna().any().any() or rets.loc[period].isna().any().any():
         raise ValueError("Missing prices or signals in the evaluation period.")
 
-    strat = portfolio_returns(w_strat, r, rf_p, cost_bps)
-    ew = portfolio_returns(w_ew, r, rf_p, cost_bps)
-
-    returns = pd.DataFrame({
-        "Trend strategy": strat["net"],
-        "Trend strategy (gross)": strat["gross"],
-        "Equal weight 5 assets": ew["net"],
-        "SPY": r["SPY"],
-    })
-    return {"returns": returns, "rf": rf_p, "detail": strat, "weights": w_strat,
+    detail = pd.DataFrame({"gross": gross, "net": net, "turnover": turnover,
+                           "cash": w_cash}).loc[period]
+    return {"returns": returns, "rf": rf_p, "detail": detail, "weights": w_p,
             "eff_start": eff_start}
 
 
 # --------------------------------------------------------------------------
-# Performance measures
+# Performance measures (notebook sections 11-13)
 # --------------------------------------------------------------------------
 def cumulative(r: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
     """Growth of 1, with a starting value of 1 one month before the first return."""
-    wealth = (1 + r).cumprod()
+    growth = (1 + r).cumprod()
     start_idx = r.index[0] - pd.offsets.MonthEnd(1)
     if isinstance(r, pd.Series):
         first = pd.Series([1.0], index=[start_idx], name=r.name)
     else:
         first = pd.DataFrame([[1.0] * r.shape[1]], index=[start_idx], columns=r.columns)
-    return pd.concat([first, wealth])
+    return pd.concat([first, growth])
 
 
-def drawdown(r: pd.Series) -> pd.Series:
-    wealth = cumulative(r)
-    return wealth / wealth.cummax() - 1
+def drawdown(r: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
+    """Loss since the previous high-water mark, as a positive number."""
+    growth = cumulative(r)
+    hwm = growth.cummax()
+    return (hwm - growth) / hwm
 
 
-def perf_stats(r: pd.Series, bench: pd.Series, rf: pd.Series) -> dict:
-    """Annualised performance measures of r relative to bench."""
+def perf_stats(r: pd.Series, rf: pd.Series, market: pd.Series, bench: pd.Series) -> pd.Series:
+    """Performance measures of monthly returns r (all inputs: monthly, same index).
+
+    Beta and alpha are measured against `market` (SPY), tracking error and
+    information ratio against `bench` (the equal-weight portfolio).
+    """
     k = PERIODS_PER_YEAR
-    ex = r - rf
-    bex = bench - rf
-    beta, alpha = np.polyfit(bex.values, ex.values, 1)   # OLS: ex = alpha + beta*bex
-    active = r - bench
-    te = active.std() * np.sqrt(k)
-    return {
-        "Ann. return": r.mean() * k,
-        "Ann. volatility": r.std() * np.sqrt(k),
-        "Sharpe ratio": ex.mean() * k / (ex.std() * np.sqrt(k)),
-        "Alpha (ann.)": alpha * k,
-        "Beta": beta,
-        "Information ratio": active.mean() * k / te if te > 1e-12 else np.nan,
-        "Max drawdown": drawdown(r).min(),
-    }
+    ex = r - rf                    # excess return of the portfolio
+    mex = market - rf              # excess return of the market (SPY)
+    beta = ex.cov(mex) / mex.var()
+    active = r - bench             # return above the benchmark
+    te = active.std()
+
+    value = pd.concat([pd.Series([1.0]), (1 + r).cumprod()], ignore_index=True)   # start at 1
+    max_dd = ((value.cummax() - value) / value.cummax()).max()
+    cagr = value.iloc[-1] ** (k / len(r)) - 1
+
+    return pd.Series({
+        "Average return p.a.":            k * r.mean(),
+        "Geometric return p.a. (CAGR)":   cagr,
+        "Volatility p.a.":                np.sqrt(k) * r.std(),
+        "Sharpe ratio":                   (k * ex.mean()) / (np.sqrt(k) * ex.std()),
+        "Beta vs SPY":                    beta,
+        "Alpha p.a. vs SPY":              k * (ex.mean() - beta * mex.mean()),
+        "Correlation with SPY":           r.corr(market),
+        "Tracking error p.a. vs EW":      np.sqrt(k) * te,
+        "Information ratio vs EW":        (k * active.mean()) / (np.sqrt(k) * te) if te > 0 else np.nan,
+        "Maximum drawdown":               max_dd,
+        "Return / max drawdown (Calmar)": cagr / max_dd,
+        "Worst month":                    r.min(),
+    })
 
 
-def stats_table(bt: dict, benchmark: str = "Equal weight 5 assets") -> pd.DataFrame:
-    """Performance table for all series relative to the chosen benchmark."""
+def stats_table(bt: dict) -> pd.DataFrame:
+    """Performance measures of all four portfolios (rows = portfolios)."""
     rets, rf = bt["returns"], bt["rf"]
-    rows = {name: perf_stats(rets[name], rets[benchmark], rf) for name in rets.columns}
-    table = pd.DataFrame(rows).T
-    # alpha / beta / IR of the benchmark against itself are not meaningful
-    table.loc[benchmark, ["Alpha (ann.)", "Beta", "Information ratio"]] = np.nan
-    return table
+    return pd.DataFrame({name: perf_stats(rets[name], rf, rets[MARKET], rets[EQUAL_WEIGHT])
+                         for name in rets.columns}).T
