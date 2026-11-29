@@ -2,19 +2,22 @@
 Streamlit app - Trend-Following Tactical Asset Allocation
 (2270 Financial Modeling, Nova SBE - group assignment, optional app).
 
-This file defines the page: inputs, layout and wording. Every number shown is
-calculated in strategy.py, which holds the code of the group's backtest notebook,
-copied unchanged; the look of the page lives in the ui package.
+This file defines the page: inputs, layout and wording. Every return, risk and
+performance measure is calculated in strategy.py, which holds the code of the group's
+backtest notebook; this file only derives display figures from those results. The look
+of the page lives in the ui package.
 
 How the page works: the panel on the left holds the scenario (moving-average window,
-transaction costs, start of the evaluation). Whenever an input differs from the
-prospectus, the page also runs the prospectus settings over the same period and shows
-them next to the scenario: a dashed line in the charts and a small change figure under
-each key figure. So every adjustment is visible as a difference, not just as a new number.
+transaction costs, start of the evaluation). Whenever the window or the costs differ from
+the prospectus, the page also runs the prospectus settings over the same period and shows
+them next to the scenario: a dashed line in the cumulative and drawdown charts and a small
+change figure under each key figure. So every adjustment is visible as a difference, not
+just as a new number. A later start alone keeps the prospectus rule over a shorter period.
 """
 
 from __future__ import annotations
 
+import os
 import time
 
 import pandas as pd
@@ -120,15 +123,17 @@ def month(ts: pd.Timestamp) -> str:
 
 def change_text(now: float, before: float, percent: bool) -> str | None:
     """Difference to the prospectus settings for the small figure under a key figure.
+    Taken between the two values as shown (rounded), so that it always matches them.
     Starts with an ASCII minus when negative, which Streamlit uses to pick the arrow."""
-    diff = now - before
     if percent:
-        if abs(diff) < 0.0005:
-            return None
-        return f"{diff * 100:+.1f} pp vs prospectus"
-    if abs(diff) < 0.005:
-        return None
-    return f"{diff:+.2f} vs prospectus"
+        diff = round(now * 100, 1) - round(before * 100, 1)
+        return None if round(diff, 1) == 0 else f"{diff:+.1f} pp vs prospectus"
+    diff = round(now, 2) - round(before, 2)
+    return None if round(diff, 2) == 0 else f"{diff:+.2f} vs prospectus"
+
+
+def costs_text(bps: int) -> str:
+    return "no transaction costs" if bps == 0 else f"{bps} bp transaction costs"
 
 
 def set_inputs(values: dict) -> None:
@@ -191,12 +196,19 @@ try:
     base_table = None if base is None else strategy.performance_table(base["R"], base["rf_eval"])
 except Exception as exc:  # noqa: BLE001
     st.title("Trend-Following Tactical Asset Allocation")
-    st.error(
-        "The market data could not be loaded or processed. Yahoo Finance sometimes "
-        "rate-limits cloud servers; please reload the page in a few minutes. The T-bill "
-        "rate needs the FRED API key in the app's secrets.\n\n"
-        f"Details: {type(exc).__name__}: {exc}"
-    )
+    if not (fred_api_key() or os.environ.get(strategy.FRED_KEY_NAME)):
+        st.error(
+            f"No FRED API key found, so the T-bill rate cannot be downloaded. Add the line "
+            f'`{strategy.FRED_KEY_NAME} = "your-key"` to the file `.streamlit/secrets.toml` '
+            "and restart the app (see *Run locally* in the README). The hosted app at "
+            "streamlit.app already has the key."
+        )
+    else:
+        st.error(
+            "The market data could not be loaded or processed. Yahoo Finance sometimes "
+            "rate-limits cloud servers; please reload the page in a few minutes.\n\n"
+            f"Details: {type(exc).__name__}: {exc}"
+        )
     st.stop()
 
 returns, eff_start = bt["R"], bt["eval_start"]
@@ -237,6 +249,12 @@ if not is_default:
         st.info("You are viewing a variant of the prospectus strategy. The dashed line and the "
                 "small change figures show the prospectus settings (10 months, 10 bp) over the "
                 "same period.")
+    if sma_window != DEFAULTS["sma"] and eff_start < pd.Timestamp("2007-02-01"):
+        st.caption(
+            "The notebook's window comparison (Table 5 of the prospectus) evaluates every window "
+            "from Feb 2007, the first month in which a 12-month average exists. Set the start to "
+            "Feb 2007 to see the same numbers; from Jan 2007 they differ slightly."
+        )
 if eff_start > start:
     st.caption(
         f"The evaluation starts in {month(eff_start)} instead of {month(start)}: a "
@@ -250,7 +268,8 @@ if eff_start > start:
 final = growth.iloc[-1]
 total_return = final[STRATEGY] - 1
 peers = [
-    {"name": STRATEGY, "note": f"after {cost_bps} bp costs", "value": f"{final[STRATEGY]:.2f}",
+    {"name": STRATEGY, "note": "no costs" if cost_bps == 0 else f"after {cost_bps} bp costs",
+     "value": f"{final[STRATEGY]:.2f}",
      "color": SERIES_COLORS[STRATEGY], "main": True},
     {"name": GROSS, "note": "before costs", "value": f"{final[GROSS]:.2f}",
      "color": SERIES_COLORS[GROSS]},
@@ -269,9 +288,9 @@ with st.container(key="card_hero"):
             label=f"Value of USD 1 invested at the end of {month(growth.index[0])}",
             value=f"{final[STRATEGY]:.2f}",
             pills=[(f"{fmt_pct(total_return, 0, signed=True)} in total", "pos" if total_return >= 0 else "neg"),
-                   (f"{fmt_pct(strat[CAGR])} per year", "flat")],
-            sub=f"Strategy (net) at the end of {month(growth.index[-1])}, after {cost_bps} bp "
-                "transaction costs.",
+                   (f"{fmt_pct(strat[CAGR])} p.a. (CAGR)", "flat")],
+            sub=f"Strategy (net) at the end of {month(growth.index[-1])}, after "
+                f"{costs_text(cost_bps)}.",
             peers=peers,
         ))
     with right:
@@ -301,12 +320,18 @@ for column, (label, measure, percent, higher_is_better) in zip(st.columns(4), KE
     value = fmt_pct(strat[measure]) if percent else fmt_ratio(strat[measure])
     delta = None if base_table is None else change_text(strat[measure], base_table.loc[measure, STRATEGY], percent)
     if delta is None:
-        note = "prospectus scenario" if base_table is None else "same as prospectus"
+        if base_table is not None:
+            note = "same as prospectus"
+        else:
+            note = "prospectus scenario" if is_default else "prospectus rule, shorter period"
         column.metric(label, value, note, delta_color="off", delta_arrow="off")
     else:
         column.metric(label, value, delta, delta_color="normal" if higher_is_better else "inverse")
-st.caption("Strategy (net), after costs. Green means better than the prospectus settings, red "
-           "means worse: a lower volatility or drawdown counts as better.")
+if base_table is not None:
+    st.caption("Strategy (net), after costs. Green means better than the prospectus settings, red "
+               "means worse: a lower volatility or drawdown counts as better.")
+else:
+    st.caption(f"Strategy (net), after costs, {period_txt}.")
 
 # --------------------------------------------------------------------------
 # 4. Against the benchmarks | drawdowns (notebook Figure 2)
@@ -324,8 +349,8 @@ with col_compare:
     with st.container(key="card_compare"):
         st.html(components.head("Against the benchmarks", f"{period_txt}, {len(returns)} months."))
         st.html(components.compare([
-            {"title": "Return per year (CAGR)", "hint": "higher is better", "rows": bars(CAGR, True)},
-            {"title": "Volatility per year", "hint": "lower is better", "rows": bars(VOL, True)},
+            {"title": "Geometric return p.a. (CAGR)", "hint": "higher is better", "rows": bars(CAGR, True)},
+            {"title": "Volatility p.a.", "hint": "lower is better", "rows": bars(VOL, True)},
             {"title": "Sharpe ratio", "hint": "higher is better", "rows": bars(SHARPE, False)},
             {"title": "Maximum drawdown", "hint": "lower is better", "rows": bars(MDD, True)},
         ]))
@@ -345,17 +370,26 @@ with col_dd:
 # 5. Calendar-year returns (notebook Figure 4)
 # --------------------------------------------------------------------------
 calendar = strategy.calendar_year_returns(returns)
-best_year, worst_year = calendar[STRATEGY].idxmax(), calendar[STRATEGY].idxmin()
+# a later start can leave a part-year at the beginning: mark it and leave it out of the chips
+months_per_year = returns.groupby(returns.index.year).size()
+part_years = [y for y in calendar.index if months_per_year[y] < 12]
+full = calendar.drop(index=part_years)[STRATEGY]
+best_year, worst_year = full.idxmax(), full.idxmin()
+calendar.index = [f"{y}*" if y in part_years else str(y) for y in calendar.index]
 with st.container(key="card_calendar"):
     st.html(components.head(
         "Year by year",
         "Return of each calendar year. The strategy gives up part of the strong years and "
         "avoids most of the weak ones.",
-        chips=[(f"Best year {best_year}", fmt_pct(calendar.loc[best_year, STRATEGY], signed=True)),
-               (f"Worst year {worst_year}", fmt_pct(calendar.loc[worst_year, STRATEGY], signed=True)),
-               ("Positive years", f"{int((calendar[STRATEGY] > 0).sum())} of {len(calendar)}")],
+        chips=[(f"Best year {best_year}", fmt_pct(full[best_year], signed=True)),
+               (f"Worst year {worst_year}", fmt_pct(full[worst_year], signed=True)),
+               ("Positive years", f"{int((full > 0).sum())} of {len(full)}")],
     ))
     st.altair_chart(charts.calendar_chart(calendar), width="stretch", theme=None, key="chart_calendar")
+    for y in part_years:
+        st.caption(f"\\* {y} is a part-year ({months_per_year[y]} "
+                   f"{'month' if months_per_year[y] == 1 else 'months'}, from {month(eff_start)}). "
+                   "It is left out of the best year, the worst year and the count of positive years.")
 
 # --------------------------------------------------------------------------
 # 6. Allocation over time (notebook Figure 3) and current positioning
@@ -378,11 +412,21 @@ last = px_m.index[-1]
 signal_now = signal.loc[last]
 gap_now = (px_m / sma - 1).loc[last]              # distance of the price from its average
 n_in = int(signal_now.sum())
+if n_in == 0:
+    holding_txt = (f"At the end of {month(last)}, no asset trades above its {sma_window}-month "
+                   "average, so the whole portfolio is in cash.")
+elif n_in == len(strategy.TICKERS):
+    holding_txt = (f"At the end of {month(last)}, all 5 assets trade above their {sma_window}-month "
+                   "average. Each of them is held at 20 %; nothing is in cash.")
+else:
+    verb = "trades" if n_in == 1 else "trade"
+    held = "It is" if n_in == 1 else "Each of them is"
+    holding_txt = (f"At the end of {month(last)}, {n_in} of 5 assets {verb} above their "
+                   f"{sma_window}-month average. {held} held at 20 %; the rest is in cash.")
 with st.container(key="card_positions"):
     st.html(components.head(
         "What the strategy holds now",
-        f"At the end of {month(last)}, {n_in} of 5 assets trade above their {sma_window}-month "
-        "average. Each of them is held at 20 %; the rest is in cash.",
+        holding_txt,
         chips=[("Invested", f"{n_in * strategy.W_BASE * 100:.0f}{NNBSP}%"),
                ("In cash", f"{(1 - n_in * strategy.W_BASE) * 100:.0f}{NNBSP}%")],
     ))
@@ -404,7 +448,7 @@ with st.container(key="card_table"):
     st.html(components.measures_table(
         format_table(table), highlight=STRATEGY,
         marks={STRATEGY: 1, "Tracking error p.a. vs EW": 2, "Information ratio vs EW": 2},
-        footnotes=[f"After {cost_bps} bp transaction costs. The other portfolios carry no costs.",
+        footnotes=[f"After {costs_text(cost_bps)}. The other portfolios carry no costs.",
                    "EW = the equal-weight benchmark (Equal-weight 20%)."],
     ))
 
@@ -415,7 +459,7 @@ with st.expander("Method and data"):
     st.markdown(
         f"""
 **Assets.** Five exchange-traded funds, 20 % base weight each: SPY (US equities),
-EFA (developed ex-US equities), IEF (US Treasuries 7–10 years), VNQ (US real estate),
+EFA (developed ex-US equities), IEF (US Treasuries 7-10y), VNQ (US real estate),
 DBC (commodities). Cash earns the 3-month US T-bill rate.
 
 **Rule and timing.** At the end of month *t*, each asset's month-end price is compared
@@ -454,9 +498,10 @@ runs from {month(eff_start)} to {month(returns.index[-1])} with monthly returns.
 **Limitations.** This is a hypothetical backtest. It assumes that each trade is made at
 the same month-end closing price that produced the signal; in practice the trade follows
 after the close, and the notebook shows that the result is sensitive to this timing. The
-five ETFs were chosen with hindsight. The differences in Sharpe ratio and the alpha are
-not statistically significant at the 5 % level (notebook, section 15), so they are
-"higher in this backtest", not a proven outperformance.
+five ETFs were chosen with hindsight. In the prospectus setting, the differences in
+Sharpe ratio and alpha are not statistically significant at the 5 % level (notebook,
+section 15). Other settings were not tested, so their differences are backtest results,
+not proven outperformance.
 
 **Reference.** Faber, M. T. (2007). A Quantitative Approach to Tactical Asset Allocation.
 *The Journal of Wealth Management*, 9(4), 69–79.

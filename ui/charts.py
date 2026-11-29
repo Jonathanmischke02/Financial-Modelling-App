@@ -58,21 +58,36 @@ def _long(wide: pd.DataFrame) -> pd.DataFrame:
             .melt("Date", var_name="Series", value_name="Value").dropna(subset=["Value"]))
 
 
-def _safe(wide: pd.DataFrame) -> tuple[pd.DataFrame, list[tuple[str, str]]]:
-    """Wide table with field names that Vega can address (s0, s1, ...) for the tooltips."""
+def _pct_text(x: float, signed: bool = False, digits: int = 1) -> str:
+    """Percent as on the rest of the page: true minus sign, narrow space before "%"."""
+    if pd.isna(x):
+        return "–"
+    if abs(x) < 0.5 * 10 ** -(digits + 2):          # no "-0.0 %"
+        x = 0.0
+    return f"{x * 100:{'+' if signed else ''}.{digits}f} %".replace("-", "−")
+
+
+def _num_text(x: float) -> str:
+    return "–" if pd.isna(x) else f"{x:.2f}".replace("-", "−")
+
+
+def _safe(wide: pd.DataFrame, fmt) -> tuple[pd.DataFrame, list[tuple[str, str]]]:
+    """Wide table with field names that Vega can address (s0, s1, ...) for the tooltips;
+    the values are already formatted as text with `fmt`."""
     keys = [(f"s{i}", str(col)) for i, col in enumerate(wide.columns)]
-    safe = wide.copy()
+    safe = wide.apply(lambda col: col.map(fmt))
     safe.columns = [k for k, _ in keys]
     return safe.rename_axis("Date").reset_index(), keys
 
 
-def _hover(wide: pd.DataFrame, fmt: str):
-    """Pointer selection + a vertical rule that carries one tooltip with every series."""
-    safe, keys = _safe(wide)
+def _hover(wide: pd.DataFrame, fmt):
+    """Pointer selection + a vertical rule that carries one tooltip with every series.
+    `fmt` turns a value into the text shown in the tooltip."""
+    safe, keys = _safe(wide, fmt)
     nearest = alt.selection_point(name="hover", nearest=True, on="pointerover", fields=["Date"],
                                   empty=False, clear="pointerout")
     tips = [alt.Tooltip("Date:T", title="Month", format="%b %Y")] + [
-        alt.Tooltip(f"{k}:Q", title=name, format=fmt) for k, name in keys]
+        alt.Tooltip(f"{k}:N", title=name) for k, name in keys]
     rule = (alt.Chart(safe).mark_rule(color=t.INK_FAINT, strokeWidth=1)
             .encode(x=alt.X("Date:T", title=None),
                     opacity=alt.condition(nearest, alt.value(1), alt.value(0)), tooltip=tips)
@@ -103,7 +118,7 @@ def cumulative_chart(growth: pd.DataFrame, log: bool) -> alt.TopLevelMixin:
              else alt.Scale(domain=[min(lo * 0.9, 0.9), hi * 1.05], nice=False, zero=False))
     y = alt.Y("Value:Q", title=Y_CUMULATIVE, scale=scale, axis=alt.Axis(format=".1f", tickCount=6))
 
-    nearest, rule = _hover(growth, ".2f")
+    nearest, rule = _hover(growth, _num_text)
     one = (alt.Chart(pd.DataFrame({"y": [1.0]})).mark_rule(color=t.INK, strokeWidth=0.8)
            .encode(y=alt.Y("y:Q", title=Y_CUMULATIVE)))
     legend = alt.Legend(symbolType="stroke", columns=3 if len(series) > 4 else 0)
@@ -133,7 +148,7 @@ def drawdown_chart(dd: pd.DataFrame) -> alt.TopLevelMixin:
     long = _long(dd)
     y = alt.Y("Value:Q", title=Y_DRAWDOWN, axis=alt.Axis(labelExpr=_PCT_AXIS, tickCount=5),
               scale=alt.Scale(domain=[float(long["Value"].min()) * 1.06, 0], nice=False))
-    nearest, rule = _hover(dd, ".1%")
+    nearest, rule = _hover(dd, _pct_text)
     base = alt.Chart(long).encode(x=_x_time(), y=y)
 
     layers = []
@@ -170,6 +185,7 @@ def allocation_chart(w: pd.DataFrame, w_cash: pd.Series, names: dict[str, str]) 
         pd.DataFrame({"Date": alloc.index, "Asset": c, "Weight": alloc[c].values,
                       "Bottom": bottom[c].values, "Top": top[c].values}) for c in order])
     long["Label"] = long["Asset"].map(labels)
+    long["Weight text"] = long["Weight"].map(lambda x: _pct_text(x, digits=0))
     domain = [labels[c] for c in order]
 
     chart = (alt.Chart(long).mark_area(interpolate="step-after", strokeWidth=0, opacity=1)
@@ -182,7 +198,7 @@ def allocation_chart(w: pd.DataFrame, w_cash: pd.Series, names: dict[str, str]) 
                                      scale=alt.Scale(domain=domain, range=[t.ASSET_COLORS[c] for c in order])),
                      tooltip=[alt.Tooltip("Date:T", title="Month", format="%b %Y"),
                               alt.Tooltip("Label:N", title="Position"),
-                              alt.Tooltip("Weight:Q", title="Weight", format=".0%")]))
+                              alt.Tooltip("Weight text:N", title="Weight")]))
     return _style(chart.properties(height=H_ALLOCATION))
 
 
@@ -194,6 +210,7 @@ def calendar_chart(calendar: pd.DataFrame) -> alt.TopLevelMixin:
     series = [s for s in [t.STRATEGY, t.EQUAL_WEIGHT, t.SPY] if s in calendar.columns]
     long = (calendar[series].rename_axis("Year").reset_index()
             .melt("Year", var_name="Series", value_name="Value"))
+    long["Return text"] = long["Value"].map(lambda x: _pct_text(x, signed=True))
     zero = (alt.Chart(pd.DataFrame({"y": [0.0]})).mark_rule(color=t.INK, strokeWidth=0.8)
             .encode(y=alt.Y("y:Q", title=Y_CALENDAR)))
     bars = (alt.Chart(long).mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
@@ -203,5 +220,5 @@ def calendar_chart(calendar: pd.DataFrame) -> alt.TopLevelMixin:
                     color=alt.Color("Series:N", sort=series, legend=alt.Legend(symbolType="square", symbolSize=140),
                                     scale=alt.Scale(domain=series, range=[t.SERIES_COLORS[s] for s in series])),
                     tooltip=[alt.Tooltip("Year:O"), alt.Tooltip("Series:N", title="Portfolio"),
-                             alt.Tooltip("Value:Q", title="Return", format="+.1%")]))
+                             alt.Tooltip("Return text:N", title="Return")]))
     return _style(alt.layer(bars, zero).properties(height=H_CALENDAR))
