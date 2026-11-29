@@ -133,7 +133,8 @@ def change_text(now: float, before: float, percent: bool) -> str | None:
 
 
 def costs_text(bps: int) -> str:
-    return "no transaction costs" if bps == 0 else f"{bps} bp transaction costs"
+    """'after 10 bp transaction costs' or 'with no transaction costs'."""
+    return "with no transaction costs" if bps == 0 else f"after {bps} bp transaction costs"
 
 
 def set_inputs(values: dict) -> None:
@@ -196,7 +197,8 @@ try:
     base_table = None if base is None else strategy.performance_table(base["R"], base["rf_eval"])
 except Exception as exc:  # noqa: BLE001
     st.title("Trend-Following Tactical Asset Allocation")
-    if not (fred_api_key() or os.environ.get(strategy.FRED_KEY_NAME)):
+    no_key = not (fred_api_key() or os.environ.get(strategy.FRED_KEY_NAME))
+    if no_key and "No FRED API key" in str(exc):          # message raised by strategy.load_tb3ms
         st.error(
             f"No FRED API key found, so the T-bill rate cannot be downloaded. Add the line "
             f'`{strategy.FRED_KEY_NAME} = "your-key"` to the file `.streamlit/secrets.toml` '
@@ -249,11 +251,12 @@ if not is_default:
         st.info("You are viewing a variant of the prospectus strategy. The dashed line and the "
                 "small change figures show the prospectus settings (10 months, 10 bp) over the "
                 "same period.")
-    if sma_window != DEFAULTS["sma"] and eff_start < pd.Timestamp("2007-02-01"):
+    if sma_window in (6, 8) and eff_start < pd.Timestamp("2007-02-01"):
         st.caption(
-            "The notebook's window comparison (Table 5 of the prospectus) evaluates every window "
-            "from Feb 2007, the first month in which a 12-month average exists. Set the start to "
-            "Feb 2007 to see the same numbers; from Jan 2007 they differ slightly."
+            "The notebook's window comparison (Table 5 of the prospectus) evaluates the windows "
+            "6, 8, 10 and 12 months from Feb 2007, the first month in which a 12-month average "
+            "exists. Set the start to Feb 2007 to see the same numbers; from Jan 2007 they "
+            "differ slightly."
         )
 if eff_start > start:
     st.caption(
@@ -289,7 +292,7 @@ with st.container(key="card_hero"):
             value=f"{final[STRATEGY]:.2f}",
             pills=[(f"{fmt_pct(total_return, 0, signed=True)} in total", "pos" if total_return >= 0 else "neg"),
                    (f"{fmt_pct(strat[CAGR])} p.a. (CAGR)", "flat")],
-            sub=f"Strategy (net) at the end of {month(growth.index[-1])}, after "
+            sub=f"Strategy (net) at the end of {month(growth.index[-1])}, "
                 f"{costs_text(cost_bps)}.",
             peers=peers,
         ))
@@ -328,10 +331,10 @@ for column, (label, measure, percent, higher_is_better) in zip(st.columns(4), KE
     else:
         column.metric(label, value, delta, delta_color="normal" if higher_is_better else "inverse")
 if base_table is not None:
-    st.caption("Strategy (net), after costs. Green means better than the prospectus settings, red "
+    st.caption(f"Strategy (net), {costs_text(cost_bps)}. Green means better than the prospectus settings, red "
                "means worse: a lower volatility or drawdown counts as better.")
 else:
-    st.caption(f"Strategy (net), after costs, {period_txt}.")
+    st.caption(f"Strategy (net), {costs_text(cost_bps)}, {period_txt}.")
 
 # --------------------------------------------------------------------------
 # 4. Against the benchmarks | drawdowns (notebook Figure 2)
@@ -421,7 +424,8 @@ elif n_in == len(strategy.TICKERS):
 else:
     verb = "trades" if n_in == 1 else "trade"
     held = "It is" if n_in == 1 else "Each of them is"
-    holding_txt = (f"At the end of {month(last)}, {n_in} of 5 assets {verb} above their "
+    its = "its" if n_in == 1 else "their"
+    holding_txt = (f"At the end of {month(last)}, {n_in} of 5 assets {verb} above {its} "
                    f"{sma_window}-month average. {held} held at 20 %; the rest is in cash.")
 with st.container(key="card_positions"):
     st.html(components.head(
@@ -448,7 +452,7 @@ with st.container(key="card_table"):
     st.html(components.measures_table(
         format_table(table), highlight=STRATEGY,
         marks={STRATEGY: 1, "Tracking error p.a. vs EW": 2, "Information ratio vs EW": 2},
-        footnotes=[f"After {costs_text(cost_bps)}. The other portfolios carry no costs.",
+        footnotes=[f"{costs_text(cost_bps).capitalize()}. The other portfolios carry no costs.",
                    "EW = the equal-weight benchmark (Equal-weight 20%)."],
     ))
 

@@ -52,8 +52,8 @@ the app's secrets. The app adds no performance calculation of its own: every ret
 and performance measure comes from `strategy.py`. `app.py` only derives display figures
 from these results, such as the total return, turnover per year or the distance from the
 moving average. With the default inputs, the app shows the numbers of Table 1 in the
-notebook and the prospectus. Yahoo Finance revises adjusted prices slightly over time, so a later run can
-differ in the last decimal.
+notebook and the prospectus. Yahoo Finance revises adjusted prices slightly over time, so
+a later run can differ in the last decimal.
 
 ## Inputs
 
@@ -119,8 +119,7 @@ Then start the app:
 streamlit run app.py
 ```
 
-The local copy opens at <http://localhost:8501>. The hosted version needs no setup: see
-**Live app** above.
+The local copy opens at <http://localhost:8501>.
 
 ## Run the tests
 
@@ -185,7 +184,8 @@ pytest -q
   portfolio earns exactly the risk-free rate and that a constructed series returns the
   known alpha and beta. With the default inputs, the app reproduces Table 1 of the
   notebook. With the start set to Feb 2007, it also reproduces the notebook's window
-  comparison (Table 5 of the prospectus), which evaluates every window from Feb 2007.
+  comparison (Table 5 of the prospectus), which evaluates the windows 6, 8, 10 and 12
+  months from Feb 2007.
 
 ## Reference
 
