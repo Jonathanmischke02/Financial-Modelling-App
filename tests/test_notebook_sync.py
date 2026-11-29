@@ -18,7 +18,7 @@ import pytest
 import strategy as s
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOKS = sorted((ROOT / "Context").glob("Group AE*.ipynb"))
+NOTEBOOKS = sorted((ROOT / "Context").glob("Group*AE*.ipynb"))     # any spelling of the file name
 
 pytestmark = pytest.mark.skipif(not NOTEBOOKS, reason="the group's notebook is not in Context/")
 
@@ -114,6 +114,10 @@ WRAPPED_CELLS = [
         "stats = pd.DataFrame({col: perf_stats(R[col], rf_eval, R['SPY'], R['Equal-weight 20%'])",
         "for col in R.columns})",
     ]),
+    ("calendar = (1 + R).groupby", s.calendar_year_returns, [
+        "calendar = (1 + R).groupby(R.index.year).prod() - 1",
+        "calendar.index.name = 'Year'",
+    ]),
 ]
 
 
@@ -133,7 +137,7 @@ def test_strategy_has_no_other_calculation_functions():
                  if inspect.isfunction(obj) and obj.__module__ == s.__name__}
     assert functions == {"load_prices", "load_tb3ms", "returns_and_rf", "trend_signal",
                          "run_strategy", "cumulative_performance", "drawdowns", "perf_stats",
-                         "performance_table", "run_backtest"}
+                         "performance_table", "calendar_year_returns", "run_backtest"}
 
 
 def test_app_py_contains_no_formulas():

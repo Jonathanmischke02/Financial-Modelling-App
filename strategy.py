@@ -223,6 +223,16 @@ def performance_table(R, rf_eval):
 
 
 # --------------------------------------------------------------------------
+# Notebook section 16: calendar-year returns
+# --------------------------------------------------------------------------
+def calendar_year_returns(R):
+    """Return of each calendar year for every portfolio."""
+    calendar = (1 + R).groupby(R.index.year).prod() - 1
+    calendar.index.name = 'Year'
+    return calendar
+
+
+# --------------------------------------------------------------------------
 # App only: run the notebook's steps for the inputs chosen in the app.
 # No formula in here - only calls of the functions above and the cut to the
 # evaluation period.

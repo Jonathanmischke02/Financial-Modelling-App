@@ -1,41 +1,40 @@
 # Look of the app. Colours and fonts mirror ui/tokens.py (TOML cannot import them):
 # keep the two files in sync. Everything this file cannot express is CSS in ui/theme.py,
-# which also loads the three font families from Google Fonts.
+# which also loads the fonts from Google Fonts.
 
 [theme]
 base = "light"
 
-# Colour (tokens: ACCENT, PAPER, SIDEBAR, INK, RULE, POSITIVE, NEGATIVE)
-primaryColor = "#00896f"
-backgroundColor = "#faf8f3"
-secondaryBackgroundColor = "#f1ede4"
-textColor = "#17202b"
-borderColor = "#e3ddd0"
-linkColor = "#00896f"
-greenColor = "#1a7f4b"
-greenTextColor = "#1a7f4b"
-redColor = "#b3261e"
-redTextColor = "#b3261e"
-codeBackgroundColor = "#f1ede4"
-codeTextColor = "#17202b"
+# Colour (tokens: ACCENT, CANVAS, SURFACE, INK, LINE, POSITIVE, NEGATIVE)
+primaryColor = "#2152C9"
+backgroundColor = "#F4F5F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#262A2F"
+borderColor = "#E0E4E8"
+linkColor = "#2152C9"
+greenColor = "#0E9F6E"
+greenTextColor = "#0B7A55"
+redColor = "#E5484D"
+redTextColor = "#C13338"
+codeBackgroundColor = "#F4F5F8"
+codeTextColor = "#262A2F"
 
-# Typography (tokens: FONT_BODY, FONT_DISPLAY, FONT_MONO)
-font = "'IBM Plex Sans', -apple-system, 'Segoe UI', sans-serif"
-headingFont = "'Newsreader', Georgia, 'Times New Roman', serif"
-codeFont = "'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace"
+# Typography (tokens: FONT_BODY, FONT_MONO)
+font = "'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif"
+headingFont = "'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif"
+codeFont = "'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace"
 baseFontSize = 15
-headingFontWeights = [500, 500, 500, 500, 500, 500]
 
-# Shape: printed matter has square corners and hairlines
-baseRadius = "2px"
-buttonRadius = "2px"
-showWidgetBorder = true
-showSidebarBorder = true
+# Shape: soft cards and pill buttons
+baseRadius = "12px"
+buttonRadius = "full"
+showWidgetBorder = false
+showSidebarBorder = false
 
 [theme.sidebar]
-backgroundColor = "#f1ede4"
-secondaryBackgroundColor = "#e3ddd0"
-borderColor = "#d6cebd"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F5F8"
+borderColor = "#E0E4E8"
 
 [browser]
 gatherUsageStats = false

@@ -29,10 +29,12 @@ during the following month; otherwise that 20 % is held in cash at the 3-month T
 The strategy targets pension funds and endowments: long-horizon investors for whom deep
 drawdowns are costly and who need a transparent, mechanical rule.
 
-The app lets the user change the key assumptions and immediately see the performance
-measures, the cumulative performance, the drawdowns, the allocation over time and the
-current positioning, compared with two
-benchmarks:
+The app lets the user change the key assumptions in a panel on the left and immediately
+see the value of USD 1, the key figures, the cumulative performance, the drawdowns, the
+calendar-year returns, the allocation over time and the current positioning. Whenever an
+input differs from the prospectus, the app also runs the prospectus settings over the same
+period and shows them next to the scenario: a dashed line in the charts and the change
+under each key figure. Everything is compared with two benchmarks:
 
 1. **Equal-weight 20%** – the same five ETFs at 20 % each, rebalanced monthly, without
    the trend filter. This isolates the effect of the filter.
@@ -53,6 +55,9 @@ differ in the last decimal.
 | Transaction costs | 0–50 bp per unit of turnover | 10 bp |
 | Start of evaluation | Jan 2007 – Dec 2020 (end fixed at Dec 2025) | Jan 2007 |
 | Logarithmic axis for the cumulative chart (display only; returns are always simple returns) | on / off | off |
+
+Four quick scenarios set the inputs with one click: Prospectus, 6 months, 12 months and
+50 bp costs.
 
 ## Data sources
 
@@ -113,8 +118,8 @@ pytest -q
 | `app.py` | The page: inputs, layout and wording. Contains no financial calculations. |
 | `ui/tokens.py` | Design tokens: colours, fonts, series names. |
 | `ui/theme.py` | Fonts and CSS for Streamlit's built-in widgets. |
-| `ui/charts.py` | The four Altair charts. |
-| `ui/components.py` | Custom HTML parts: masthead, performance table, positioning cards. |
+| `ui/charts.py` | The four Altair charts (cumulative performance, drawdowns, calendar-year returns, allocation), in the colours of the notebook's figures. |
+| `ui/components.py` | Custom HTML parts: headline figure, comparison bars, table of all measures, position tiles. |
 | `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. This is the notebook's code, copied unchanged. |
 | `tests/test_notebook_sync.py` | Compares `strategy.py` with the notebook: the two functions must be identical, the parameters equal, and the notebook's lines present. Runs where the notebook file is available (it is not in this repository because it contains the group's FRED key). |
 | `tests/test_strategy.py` | Tests of the calculations (no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |

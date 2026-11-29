@@ -10,6 +10,7 @@ import strategy as s
 from tests.conftest import make_prices, make_tb3ms
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
+KEY_FIGURES = ["Average return p.a.", "Volatility p.a.", "Sharpe ratio", "Maximum drawdown"]
 
 
 @pytest.fixture
@@ -24,22 +25,34 @@ def app(monkeypatch):
 def test_app_runs_with_defaults(app):
     at = app.run()
     assert not at.exception
-    assert len(at.metric) == 4
-    assert [m.label for m in at.metric] == ["Average return p.a.", "Volatility p.a.",
-                                            "Sharpe ratio", "Maximum drawdown"]
-    assert len(at.success) == 1 and "match the prospectus" in at.success[0].value
-    assert len(at.info) == 0
+    assert [m.label for m in at.metric] == KEY_FIGURES
+    # prospectus scenario: no comparison figures, only a neutral note
+    assert all(m.delta == "prospectus scenario" for m in at.metric)
+    assert len(at.success) == 0 and len(at.info) == 0      # no banner in the prospectus scenario
 
 
-def test_app_shows_variant_when_inputs_change(app):
+def test_app_compares_a_variant_with_the_prospectus_settings(app):
     at = app.run()
     at.sidebar.slider[0].set_value(6)
     at.sidebar.slider[1].set_value(25)
     at.run()
     assert not at.exception
-    assert len(at.metric) == 4
+    assert [m.label for m in at.metric] == KEY_FIGURES
     assert len(at.success) == 0
     assert any("variant" in i.value for i in at.info)
+    # at least one key figure now shows its change against the prospectus settings
+    assert any("vs prospectus" in m.delta for m in at.metric)
+
+
+def test_quick_scenarios_and_reset_set_the_inputs(app):
+    at = app.run()
+    at.sidebar.button(key="preset_slow").click().run()
+    assert not at.exception
+    assert at.sidebar.slider[0].value == 12
+    assert any("Feb 2007 instead of Jan 2007" in c.value for c in at.caption)
+    at.sidebar.button(key="reset").click().run()
+    assert at.sidebar.slider[0].value == 10 and at.sidebar.slider[1].value == 10
+    assert len(at.info) == 0
 
 
 def test_app_reports_data_errors_gracefully(monkeypatch):
@@ -53,11 +66,3 @@ def test_app_reports_data_errors_gracefully(monkeypatch):
     assert not at.exception
     assert len(at.error) == 1
     assert len(at.metric) == 0
-
-
-def test_app_moves_the_start_for_a_12_month_average(app):
-    at = app.run()
-    at.sidebar.slider[0].set_value(12)
-    at.run()
-    assert not at.exception
-    assert any("Feb 2007 instead of Jan 2007" in c.value for c in at.caption)
