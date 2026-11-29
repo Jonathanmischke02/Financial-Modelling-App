@@ -3,8 +3,8 @@ Streamlit app - Trend-Following Tactical Asset Allocation
 (2270 Financial Modeling, Nova SBE - group assignment, optional app).
 
 This file defines the page: inputs, layout and wording. Every number shown is
-calculated in strategy.py, which follows the group's backtest notebook step by
-step; the look of the page lives in the ui package.
+calculated in strategy.py, which holds the code of the group's backtest notebook,
+copied unchanged; the look of the page lives in the ui package.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ RET, VOL, SHARPE, MDD = ("Average return p.a.", "Volatility p.a.", "Sharpe ratio
 EVAL_START = pd.Timestamp(strategy.EVAL_START)
 EVAL_END = pd.Timestamp(strategy.EVAL_END)
 START_OPTIONS = list(pd.date_range(EVAL_START, "2020-12-01", freq="MS"))
-DEFAULTS = {"sma": strategy.SMA_WINDOW, "cost": int(strategy.COST_BPS),
+DEFAULTS = {"sma": strategy.SMA_WINDOW, "cost": round(strategy.TC * 10_000),
             "start": START_OPTIONS[0]}
 
 
@@ -154,9 +154,10 @@ with st.sidebar:
 # --------------------------------------------------------------------------
 try:
     px_m, tb3ms = load_data()
-    bt = strategy.run_backtest(px_m, tb3ms, sma_window=sma_window, cost_bps=float(cost_bps),
-                               start=start, end=EVAL_END)
-    table = strategy.stats_table(bt)
+    bt = strategy.run_backtest(px_m, tb3ms, window=sma_window, tc=cost_bps / 10_000,
+                               eval_start=start)
+    # Table 1 of the notebook has the measures in rows; the page shows them in columns
+    table = strategy.performance_table(bt["R"], bt["rf_eval"]).T
 except Exception as exc:  # noqa: BLE001
     st.title("Trend-Following Tactical Asset Allocation")
     st.error(
@@ -167,7 +168,9 @@ except Exception as exc:  # noqa: BLE001
     )
     st.stop()
 
-returns, detail, eff_start = bt["returns"], bt["detail"], bt["eff_start"]
+returns, eff_start = bt["R"], bt["eval_start"]
+w_cash, turnover = bt["w_cash"], bt["turnover_eval"]
+n_years = len(returns) / 12
 period_txt = f"{month(eff_start)} – {month(returns.index[-1])}"
 # headline comparisons: the same five assets without the trend filter
 strat_row, bench_row = table.loc[STRATEGY], table.loc[EQUAL_WEIGHT]
@@ -259,7 +262,7 @@ st.caption(f"Large figures: trend strategy after costs. Small figures: {bench_na
 # --------------------------------------------------------------------------
 # 4. Cumulative performance
 # --------------------------------------------------------------------------
-wealth = strategy.cumulative(returns[CHART_SERIES])
+wealth = strategy.cumulative_performance(returns[CHART_SERIES])
 st.html(components.section(
     "01", "Cumulative performance (growth of 1)",
     f"Value of 1 invested at the end of {month(wealth.index[0])}; the first monthly return "
@@ -293,7 +296,7 @@ st.caption(
 # --------------------------------------------------------------------------
 # 6. Drawdowns
 # --------------------------------------------------------------------------
-dd = -strategy.drawdown(returns[CHART_SERIES])       # the chart plots losses downwards
+dd = -strategy.drawdowns(wealth)                     # the chart plots losses downwards
 st.html(components.section(
     "03", "Drawdown",
     "Decline of each portfolio from its previous high-water mark.",
@@ -304,34 +307,34 @@ st.altair_chart(charts.drawdown_chart(dd), width="stretch")
 # 7. Allocation: what was held when, cash share, current positioning
 # --------------------------------------------------------------------------
 # as in the notebook (section 10): a change of the signal in a month of the evaluation
-signal_changes = strategy.trend_signal(px_m, sma_window).diff().abs() > 0
-switches_per_year = (signal_changes.loc[returns.index].sum().sum()
-                     / (len(returns) / strategy.PERIODS_PER_YEAR))
+sma, signal = strategy.trend_signal(px_m, sma_window)
+switches = (signal.diff().abs() > 0).loc[returns.index]   # a signal change = one switch
+switches_per_year = switches.sum().sum() / n_years
 st.html(components.section(
     "04", "Allocation over time",
     "Top: months in which each asset was held. Bottom: share of the portfolio in cash. "
-    f"Average cash share: {fmt_pct(detail['cash'].mean(), 0)}. Average annual "
-    f"turnover: {fmt_pct(detail['turnover'].mean() * strategy.PERIODS_PER_YEAR, 0)} of "
+    f"Average cash share: {fmt_pct(w_cash.mean(), 0)}. Average annual "
+    f"turnover: {fmt_pct(turnover.mean() * 12, 0)} of "
     f"the portfolio, from {switches_per_year:.1f} signal switches per year (all five ETFs "
     "together).",
 ))
-st.altair_chart(charts.allocation_chart(bt["weights"], strategy.ASSET_NAMES), width="stretch")
-st.altair_chart(charts.cash_chart(detail["cash"]), width="stretch")
+st.altair_chart(charts.allocation_chart(bt["w"], strategy.ASSETS), width="stretch")
+st.altair_chart(charts.cash_chart(w_cash), width="stretch")
 
 last = px_m.index[-1]
-signal_now = strategy.trend_signal(px_m, sma_window).loc[last]
-gap_now = (px_m / px_m.rolling(sma_window).mean() - 1).loc[last]
+signal_now = signal.loc[last]
+gap_now = (px_m / sma - 1).loc[last]              # distance of the price from its average
 n_in = int(signal_now.sum())
 st.html(components.section(
     "05", f"Positioning after the {month(last)} signal",
     f"{n_in} of 5 assets are above their {sma_window}-month average: "
-    f"{n_in * strategy.WEIGHT_PER_ASSET * 100:.0f}{NNBSP}% invested, "
-    f"{(1 - n_in * strategy.WEIGHT_PER_ASSET) * 100:.0f}{NNBSP}% in cash for the following month.",
+    f"{n_in * strategy.W_BASE * 100:.0f}{NNBSP}% invested, "
+    f"{(1 - n_in * strategy.W_BASE) * 100:.0f}{NNBSP}% in cash for the following month.",
 ))
 st.html(components.signal_cards([
-    {"ticker": tk, "name": strategy.ASSET_NAMES[tk], "gap": float(gap_now[tk]),
+    {"ticker": tk, "name": strategy.ASSETS[tk], "gap": float(gap_now[tk]),
      "invested": bool(signal_now[tk] == 1),
-     "weight": float(strategy.WEIGHT_PER_ASSET * signal_now[tk])}
+     "weight": float(strategy.W_BASE * signal_now[tk])}
     for tk in strategy.TICKERS
 ]))
 
@@ -390,9 +393,9 @@ not statistically significant at the 5 % level (notebook, section 15), so they a
 """
     )
 
-export = returns.assign(**{"Risk-free (TB3MS)": bt["rf"],
-                           "Cash share": detail["cash"],
-                           "Turnover": detail["turnover"]})
+export = returns.assign(**{"Risk-free (TB3MS)": bt["rf_eval"],
+                           "Cash share": w_cash,
+                           "Turnover": turnover})
 export.index.name = "Month (first day)"
 st.download_button(
     "Download monthly returns (CSV)",

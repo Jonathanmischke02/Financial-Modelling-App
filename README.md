@@ -5,7 +5,7 @@ app for the group assignment of **2270 Financial Modeling** (Nova SBE, Master in
 
 | | |
 |---|---|
-| **Live app** | `<STREAMLIT_APP_URL>` |
+| **Live app** | <https://financial-modelling-app-upqnns8ncv55xr79gdcxyl.streamlit.app/> |
 | **Moodle group** | AE |
 | **Members** | Béla Benedict Driller, Marvin-Elias Düringer, Kira Fraunhoffer, Helena Greiner, Jonathan Mischke, Laura Zwinscher |
 
@@ -38,7 +38,9 @@ benchmarks:
    the trend filter. This isolates the effect of the filter.
 2. **SPY** – the US equity market.
 
-The calculations in `strategy.py` follow the group's backtest notebook step by step. With
+`strategy.py` holds the code of the group's backtest notebook, copied unchanged: the
+notebook's two functions (`run_strategy`, `perf_stats`) character for character, and its
+other cells line for line inside small functions. The app has no calculation of its own. With
 the default inputs, the app shows the numbers of Table 1 in the notebook and the
 prospectus. Yahoo Finance revises adjusted prices slightly over time, so a later run can
 differ in the last decimal.
@@ -113,8 +115,9 @@ pytest -q
 | `ui/theme.py` | Fonts and CSS for Streamlit's built-in widgets. |
 | `ui/charts.py` | The four Altair charts. |
 | `ui/components.py` | Custom HTML parts: masthead, performance table, positioning cards. |
-| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. Follows the notebook step by step; the strategy returns come from the notebook's own function `run_strategy`. |
-| `tests/test_strategy.py` | Tests of the calculations (same results as the notebook's steps, no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |
+| `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. This is the notebook's code, copied unchanged. |
+| `tests/test_notebook_sync.py` | Compares `strategy.py` with the notebook: the two functions must be identical, the parameters equal, and the notebook's lines present. Runs where the notebook file is available (it is not in this repository because it contains the group's FRED key). |
+| `tests/test_strategy.py` | Tests of the calculations (no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |
 | `tests/test_app.py` | End-to-end tests of the app with `streamlit.testing`. |
 | `requirements.txt` | Dependencies of the app. |
 | `requirements-dev.txt` | Dependencies of the app plus `pytest`. |
@@ -144,14 +147,13 @@ pytest -q
   README from the group's written specification of the strategy and its calculation
   assumptions. The strategy, the assets, the benchmarks and the assumptions were chosen by
   the group.
-- **How the output was checked:** automated tests of every calculation on synthetic data
-  (for example: a price shock in month *t* must not change the weight held in month *t*; an
-  all-cash portfolio must earn exactly the risk-free rate; a constructed series must return
-  the known alpha and beta); a run on live data with plausibility checks (cash share rises
-  in 2008–09, the strategy's drawdown is far smaller than the benchmarks'); a test that
-  writes out the notebook's steps independently and requires `strategy.py` to return the
-  same monthly returns and performance measures; a comparison of the app's default table
-  with Table 1 of the notebook on live data; `<TO BE COMPLETED BY THE GROUP: code review>`.
+- **How the output was checked:** the calculations are not AI-written: `strategy.py`
+  contains the code of the group's notebook, and an automated test fails if the two
+  differ. Further automated tests on synthetic data (for example: a price shock in month
+  *t* must not change the weight held in month *t*; an all-cash portfolio must earn
+  exactly the risk-free rate; a constructed series must return the known alpha and beta).
+  On the notebook's data the app reproduces Table 1 and the window comparison of the
+  notebook exactly. `<TO BE COMPLETED BY THE GROUP: code review>`.
 
 ## Reference
 
