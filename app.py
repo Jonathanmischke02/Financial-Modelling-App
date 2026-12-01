@@ -251,13 +251,6 @@ if not is_default:
         st.info("You are viewing a variant of the prospectus strategy. The dashed line and the "
                 "small change figures show the prospectus settings (10 months, 10 bp) over the "
                 "same period.")
-    if sma_window in (6, 8) and eff_start < pd.Timestamp("2007-02-01"):
-        st.caption(
-            "The notebook's window comparison (Table 5 of the prospectus) evaluates the windows "
-            "6, 8, 10 and 12 months from Feb 2007, the first month in which a 12-month average "
-            "exists. Set the start to Feb 2007 to see the same numbers; from Jan 2007 they "
-            "differ slightly."
-        )
 if eff_start > start:
     st.caption(
         f"The evaluation starts in {month(eff_start)} instead of {month(start)}: a "
