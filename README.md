@@ -26,8 +26,8 @@ The portfolio holds five asset classes through ETFs, each with a 20 % base weigh
 At the end of every month, each asset's price is compared with the simple moving average of
 its last 10 month-end prices. If the price is above the average, the asset is held at 20 %
 during the following month; otherwise that 20 % is held in cash at the 3-month T-bill rate.
-The strategy targets pension funds and endowments: long-horizon investors for whom deep
-drawdowns are costly and who need a transparent, mechanical rule.
+The strategy targets US endowments and foundations: long-horizon investors with annual
+payouts, for whom deep drawdowns are costly and who need a transparent, mechanical rule.
 
 The app lets the user change the key assumptions (moving-average window, transaction costs,
 start of the evaluation) in a panel on the left and immediately see the value of USD 1, the
@@ -171,21 +171,25 @@ pytest -q
 
 ## Use of generative AI
 
-- **Tool:** Claude Code (Anthropic).
-- **Purpose:** coding assistance, both for the notebook (structure, code and
-  explanations, as disclosed in the notebook) and for the app: Claude Code helped write
-  the page (`app.py`), the charts, the automated tests and this README, following our
-  instructions and our notebook. The strategy, the assets, the benchmarks and the
-  assumptions were chosen by the group.
-- **How the output was checked:** the calculations come from the group's notebook, which
-  the group reviewed line by line. `strategy.py` contains this code, and an automated
-  test compares its two functions and the listed lines with the notebook. Further automated tests on synthetic data check, for example, that a price
-  shock in month *t* does not change the weight held in month *t*, that an all-cash
-  portfolio earns exactly the risk-free rate and that a constructed series returns the
-  known alpha and beta. With the default inputs, the app reproduces Table 1 of the
-  notebook. With the start set to Feb 2007, it also reproduces the notebook's window
-  comparison (Table 5 of the prospectus), which evaluates the windows 6, 8, 10 and 12
-  months from Feb 2007.
+**Tools:** Claude (Anthropic), including Claude Code, and ChatGPT (OpenAI).
+
+**Purpose:** Claude helped plan the structure of the notebook, write and explain the code
+and the markdown explanations, and draft, structure and lay out the prospectus. Claude Code
+helped build the optional Streamlit app (page, charts, automated tests and README). ChatGPT
+helped review and edit the prospectus text and reconcile figures in the prospectus with the
+saved notebook outputs.
+
+The strategy itself (the 10-month trend rule, the five asset classes, the benchmarks and the
+target client) was formulated by the group; AI helped to word and structure its
+justification, not to generate the idea.
+
+**How the outputs were checked:** The group reviewed every code cell and explanation.
+Section 14 tests the model in six independent ways (timing test, hand calculation of one
+month, pipeline test against the benchmark, recomputation with quantstats, look-ahead test,
+simple vs. log returns), and Section 15 cross-checks the alpha regression with numpy. Every
+number in the prospectus was traced back to a table saved by the notebook. The app copies
+run_strategy and perf_stats from the notebook, and an automated test in the app repository
+checks that they are identical.
 
 ## Reference
 
