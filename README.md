@@ -44,15 +44,17 @@ compared with two benchmarks:
    the trend filter. This isolates the effect of the filter.
 2. **SPY** – the US equity market.
 
-`strategy.py` holds the code of the group's notebook. Its two functions (`run_strategy`,
-`perf_stats`) are copied character for character. The other cells are copied into small
+`strategy.py` holds the code of the group's notebook (a copy is in
+[`notebook/`](notebook/2270_FM_TAA_backtest.ipynb)). Its two functions (`run_strategy`,
+`perf_stats`) are copied character for character, which an automated test checks on every
+push. The other cells are copied into small
 functions, with the start date as an input, plus a few additions for the app:
 `run_backtest`, clear error messages when a download fails and reading the FRED key from
 the app's secrets. The app adds no performance calculation of its own: every return, risk
 and performance measure comes from `strategy.py`. `app.py` only derives display figures
 from these results, such as the total return, turnover per year or the distance from the
 moving average. With the default inputs, the app shows the numbers of Table 1 in the
-notebook and the prospectus. Yahoo Finance revises adjusted prices slightly over time, so
+notebook and of the prospectus. Yahoo Finance revises adjusted prices slightly over time, so
 a later run can differ in the last decimal.
 
 ## Inputs
@@ -141,7 +143,8 @@ pytest -q
 | `ui/components.py` | Custom HTML parts: headline figure, comparison bars, table of all measures, position tiles. |
 | `ui/fresh.py` | Reloads the app's own modules after a new version is deployed, so that the page never mixes old and new code. |
 | `strategy.py` | All calculations: data loading, signal, weights, backtest, performance measures. This is the notebook's code, plus `run_backtest` and the error messages for the app. |
-| `tests/test_notebook_sync.py` | Compares `strategy.py` with the notebook: the two functions must be identical, the parameters equal, and the notebook's lines present. Runs where the notebook file is available (it is not in this repository because it contains the group's FRED key). |
+| `notebook/2270_FM_TAA_backtest.ipynb` | Copy of the group's notebook with its saved outputs, identical to the submitted one except that the FRED key is replaced by `YOUR_FRED_API_KEY`. To run it, enter your own key in the parameters cell. |
+| `tests/test_notebook_sync.py` | Compares `strategy.py` with the notebook copy in `notebook/`: the two functions must be identical, the parameters equal, and the notebook's lines present. Runs on every push on GitHub and fails if the copy is missing or contains the group's own key (any other key is fine). |
 | `tests/test_strategy.py` | Tests of the calculations (no look-ahead, timing of the T-bill rate, costs, alpha/beta, drawdown, …). |
 | `tests/test_app.py` | End-to-end tests of the app with `streamlit.testing`. |
 | `tests/conftest.py` | Synthetic prices and T-bill rates for the tests, so that they need no internet connection. |

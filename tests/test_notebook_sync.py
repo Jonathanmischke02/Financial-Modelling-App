@@ -1,13 +1,14 @@
 """strategy.py must hold the notebook's code, unchanged.
 
-These tests read the group's notebook and compare it with strategy.py. The notebook is
-not part of the public repository (it contains the group's FRED key), so the tests are
-skipped where the file is missing, for example on GitHub. Run them locally after every
-change to the notebook or to strategy.py:
+These tests read the group's notebook and compare it with strategy.py. The repository
+holds a copy of the notebook in notebook/ (identical to the submitted one, except that the
+group's FRED key is replaced by a placeholder), so the tests run on every push on GitHub.
+After every change to the notebook, replace that copy (and remove the key again), then run:
 
     pytest tests/test_notebook_sync.py
 """
 
+import hashlib
 import inspect
 import json
 import re
@@ -18,14 +19,24 @@ import pytest
 import strategy as s
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOKS = sorted((ROOT / "Context").glob("Group*AE*.ipynb"))     # any spelling of the file name
+NOTEBOOK = ROOT / "notebook" / "2270_FM_TAA_backtest.ipynb"
 
-pytestmark = pytest.mark.skipif(not NOTEBOOKS, reason="the group's notebook is not in Context/")
+
+# SHA-256 of the group's FRED key, so the test can recognise the key without containing it.
+GROUP_KEY_SHA256 = "83773766776ccfe6f02f2ce50a436f5f777a1456ca1e07cc596811d0c15da5cb"
+
+
+def test_notebook_copy_is_present_without_group_key():
+    """The public copy must not hold the group's key. Any other key (e.g. a reader's own) is fine."""
+    assert NOTEBOOK.is_file(), f"the notebook copy is missing: {NOTEBOOK}"
+    keys = re.findall(r"\b[0-9a-f]{32}\b", NOTEBOOK.read_text(encoding="utf-8"))
+    assert all(hashlib.sha256(k.encode()).hexdigest() != GROUP_KEY_SHA256 for k in keys), \
+        "the public copy contains the group's FRED key: replace it with 'YOUR_FRED_API_KEY'"
 
 
 @pytest.fixture(scope="module")
 def notebook_code() -> list[str]:
-    nb = json.loads(NOTEBOOKS[-1].read_text(encoding="utf-8"))
+    nb = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
     return ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
 
 
