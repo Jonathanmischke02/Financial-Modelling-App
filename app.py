@@ -492,9 +492,8 @@ from the FRED API, Federal Reserve Bank of St. Louis, converted to a monthly ret
 month starts. Prices are downloaded from February 2006 to December 2025; the evaluation
 runs from {month(eff_start)} to {month(returns.index[-1])} with monthly returns.
 
-**Limitations.** This is a hypothetical backtest. It assumes that each trade is made at
-the same month-end closing price that produced the signal; in practice the trade follows
-after the close, and the notebook shows that the result is sensitive to this timing. The
+**Limitations.** This is a hypothetical backtest. It trades at the same close that sets
+the signal; real orders must be placed shortly before it. The
 five ETFs were chosen with hindsight. In the prospectus setting, the differences in
 Sharpe ratio and alpha are not statistically significant at the 5 % level (notebook,
 section 15). Other settings were not tested, so their differences are backtest results,
